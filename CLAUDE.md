@@ -18,6 +18,14 @@ User-facing text is in Spanish, formal register. Code, comments and docs are in 
 5. Conversations in the app. Screens written and seen on a Mac with invented data. Summaries stay **unconnected to
    any AI**: only the contract (`contract.py`, `Conversations.swift`) and an empty section exist.
 
+## Battery, measured
+
+iPhone 16 Pro Max, 2026-12-29, screen off, whole phone, with Xcode's Power Profiler over WiFi (short runs: 51 and 103 settled
+seconds): **3.3 % per hour recording, 1.45 % paused**, so recording costs about 1.8 points per hour. The app's own
+processor use is about 0.02, so what costs is keeping the microphone open, not what is done with the audio. Asking iOS
+for longer hardware buffers has no effect (it stays at 20 ms). To repeat it: `xcrun xctrace record --template 'Power
+Profiler' --attach Mic`, started with the phone unlocked, and read the `SystemPowerLevel` table.
+
 ## Commands
 
 ```sh
