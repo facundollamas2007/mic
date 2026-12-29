@@ -13,13 +13,16 @@ public struct CaptureReport: Equatable, Sendable {
 
   /// Time during which recording was wanted, pauses excluded.
   public let wantedSeconds: TimeInterval
+  /// Time listened to, silence included.
   public let recordedSeconds: TimeInterval
+  /// Time with voices, the only audio that is kept.
+  public let storedSeconds: TimeInterval
   public let gaps: [Gap]
   /// Battery percentage points per hour while unplugged. Includes everything the phone did.
   public let batteryPointsPerHour: Double?
   public let highestThermalState: Int
 
-  /// Share of the wanted time that was stored. Can only be trusted together with `gaps`.
+  /// Share of the wanted time that was listened to. Can only be trusted together with `gaps`.
   public var coverage: Double? { wantedSeconds > 0 ? min(1, recordedSeconds / wantedSeconds) : nil }
 
   /// Missing time that no gap explains: audio lost without anything noticing.
@@ -31,6 +34,7 @@ public struct CaptureReport: Equatable, Sendable {
     let range = start...max(start, end)
     var wanted: TimeInterval = 0
     var recorded: TimeInterval = 0
+    var stored: TimeInterval = 0
     var gaps: [Gap] = []
     var wantedSince: Date?
     var openGap: (date: Date, reason: GapReason)?
@@ -67,6 +71,8 @@ public struct CaptureReport: Equatable, Sendable {
       }
       guard range.contains(entry.date) else { continue }
       recorded += entry.recordedSeconds ?? 0
+      // The first version kept everything and did not write this number.
+      stored += entry.storedSeconds ?? entry.recordedSeconds ?? 0
       hottest = max(hottest, entry.thermalState ?? 0)
       guard let level = entry.battery else { continue }
       if let previous = lastBattery, let before = previous.battery, previous.isCharging == false,
@@ -82,6 +88,7 @@ public struct CaptureReport: Equatable, Sendable {
 
     wantedSeconds = wanted
     recordedSeconds = recorded
+    storedSeconds = stored
     self.gaps = gaps
     // iOS reports battery in coarse steps, so shorter samples only show noise.
     batteryPointsPerHour = unplugged >= 1800 ? drop * 100 / (unplugged / 3600) : nil

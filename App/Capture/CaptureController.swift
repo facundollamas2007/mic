@@ -1,4 +1,5 @@
 import AVFAudio
+import CallKit
 import CaptureCore
 import OSLog
 import Observation
@@ -59,13 +60,20 @@ final class CaptureController {
     await refresh()
   }
 
+  private func makePipeline(for store: SegmentStore) -> CapturePipeline {
+    do { return CapturePipeline(store: store, detector: try SileroVoiceDetector()) } catch {
+      log.error("Voice detector unavailable, keeping all audio: \((error as NSError).code)")
+      return CapturePipeline(store: store, detector: nil)
+    }
+  }
+
   private func openStorage() -> Storage? {
     if let storage { return storage }
     do {
       let folder = URL.applicationSupportDirectory.appending(path: "Capture")
       let store = try SegmentStore(directory: folder, wrapper: MasterKeyWrapper(master: try KeyVault.masterKey()))
       let journal = try CaptureJournal(url: folder.appending(path: "journal.jsonl"))
-      storage = Storage(store: store, journal: journal, pipeline: CapturePipeline(store: store))
+      storage = Storage(store: store, journal: journal, pipeline: makePipeline(for: store))
     } catch { fail("No se pudo abrir el almacenamiento de grabaciones.", error) }
     return storage
   }
@@ -81,6 +89,14 @@ final class CaptureController {
     problem = nil
     if !phase.isWanted { record(JournalEntry(date: .now, kind: .started)) }
     send(.start)
+  }
+
+  /// Whether recording should be running but is not, and only the foreground can fix it. A pause is respected.
+  func needsForeground() async -> Bool {
+    // During a call nothing can record, so coming to the front would only get in the way.
+    if case .recovering = phase { return !CXCallObserver().calls.contains { !$0.hasEnded } }
+    guard !phase.isWanted, !hasLaunched, let storage = openStorage() else { return false }
+    return await storage.journal.isSessionOpen
   }
 
   /// Returns once the pause is on disk, so it holds even if the app is closed right after.
@@ -222,13 +238,14 @@ final class CaptureController {
 
   private func heartbeat() async {
     guard let pipeline = storage?.pipeline else { return }
-    record(status(recordedSeconds: await pipeline.takeRecordedSeconds()))
+    let seconds = await pipeline.takeSeconds()
+    record(status(heard: seconds.heard, stored: seconds.stored))
   }
 
-  private func status(recordedSeconds: TimeInterval) -> JournalEntry {
+  private func status(heard: TimeInterval, stored: TimeInterval) -> JournalEntry {
     let device = UIDevice.current
     return JournalEntry(
-      date: .now, kind: .heartbeat, recordedSeconds: recordedSeconds,
+      date: .now, kind: .heartbeat, recordedSeconds: heard, storedSeconds: stored,
       battery: device.batteryLevel >= 0 ? Double(device.batteryLevel) : nil,
       isCharging: device.batteryState == .charging || device.batteryState == .full,
       thermalState: ProcessInfo.processInfo.thermalState.rawValue)
@@ -254,11 +271,13 @@ final class CaptureController {
     let date = Date.now
     let finished = consumer
     let previous = journalWrites
-    var last = status(recordedSeconds: 0)
+    var last = status(heard: 0, stored: 0)
     journalWrites = Task { [weak self] in
       await previous?.value
       await finished?.value
-      last.recordedSeconds = await storage.pipeline.takeRecordedSeconds()
+      let seconds = await storage.pipeline.takeSeconds()
+      last.recordedSeconds = seconds.heard
+      last.storedSeconds = seconds.stored
       do {
         try await storage.journal.append(last)
         try await storage.journal.append(JournalEntry(date: date, kind: kind))

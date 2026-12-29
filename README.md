@@ -13,6 +13,8 @@ how much of the day was really captured.
 - **State machine.** Every interruption, retry and pause goes through one pure, tested type
   ([`CaptureStateMachine`](Packages/CaptureCore/Sources/CaptureCore/CaptureStateMachine.swift)).
 - **Signal monitor.** Notices a microphone that stopped working without an error.
+- **Voice filter.** Silero VAD runs on the CPU and only audio with voices is kept, with a margin on both sides. If the
+  detector fails, everything is kept.
 - **Encrypted segments.** One minute of Opus per file, a new AES-256-GCM key for each, wrapped by a key that never
   leaves the device. A crash loses about a second, and edited, reordered or cut files are detected.
 - **Journal and report.** Coverage, gaps and battery use are computed from an append-only log that never contains
@@ -20,8 +22,8 @@ how much of the day was really captured.
 - **Dead man's notice.** A local notification is scheduled ahead and pushed back while recording works, so it appears if
   the app dies.
 
-Recordings are deleted from the phone after seven days. The app has no third-party dependencies, no account and no
-cloud.
+Recordings are deleted from the phone after seven days. The app has no account, no cloud and no third-party
+packages; the bundled Silero VAD model is MIT licensed.
 
 ## Sending recordings home
 

@@ -12,6 +12,7 @@ def test_reads_what_the_iphone_wrote(tone: Tone) -> None:
     assert len(segment.packets) == tone.packets
     assert abs(segment.seconds - 3) < 0.1
     assert segment.started_at.isoformat() == "2027-01-15T08:00:00+00:00"
+    assert segment.listening_since == segment.started_at
 
 
 def test_accepts_a_segment_cut_by_a_crash(tone: Tone) -> None:

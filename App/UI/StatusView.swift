@@ -69,7 +69,8 @@ private struct ReportSections: View {
 
   var body: some View {
     Section("Hoy") {
-      LabeledContent("Tiempo grabado", value: CaptureFormat.duration(report.recordedSeconds))
+      LabeledContent("Tiempo de escucha", value: CaptureFormat.duration(report.recordedSeconds))
+      LabeledContent("Con voces, guardado", value: CaptureFormat.duration(report.storedSeconds))
       if let coverage = report.coverage {
         LabeledContent("Cobertura", value: CaptureFormat.percent(coverage))
       }

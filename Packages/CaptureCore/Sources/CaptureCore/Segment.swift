@@ -12,6 +12,9 @@ public struct SegmentHeader: Codable, Equatable, Sendable {
   public let version: Int
   public let id: UUID
   public let startedAt: Date
+  /// Since when the microphone was heard without a break. If that is before the previous segment ended, the time
+  /// between them was silence; otherwise audio was lost. Missing in the first recordings.
+  public let listeningSince: Date?
   public let sampleRate: Double
   public let framesPerPacket: Int
   let wrappedKey: Data
@@ -69,10 +72,11 @@ final class SegmentWriter {
   private let handle: FileHandle
   private var recordIndex = 0
 
-  init(directory: URL, startedAt: Date, wrapper: any KeyWrapping) throws {
+  init(directory: URL, startedAt: Date, listeningSince: Date? = nil, wrapper: any KeyWrapping) throws {
     let id = UUID()
     header = SegmentHeader(
-      version: SegmentHeader.currentVersion, id: id, startedAt: startedAt, sampleRate: OpusFormat.sampleRate,
+      version: SegmentHeader.currentVersion, id: id, startedAt: startedAt, listeningSince: listeningSince,
+      sampleRate: OpusFormat.sampleRate,
       framesPerPacket: OpusFormat.framesPerPacket, wrappedKey: try wrapper.wrap(key, segment: id))
     headerData = try JSONEncoder().encode(header)
     let milliseconds = Int64((startedAt.timeIntervalSince1970 * 1000).rounded())

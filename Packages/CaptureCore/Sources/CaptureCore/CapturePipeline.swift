@@ -1,22 +1,42 @@
 import AVFAudio
 import Foundation
 
-/// Compresses, encrypts and stores microphone buffers, and reports whether they carry real audio.
+/// Keeps the audio in which someone talks, compressed and encrypted, and reports whether the microphone works.
 public actor CapturePipeline {
   public static let segmentSeconds: TimeInterval = 60
+  private static let window = SileroVoiceDetector.windowFrames
+  private static let windowSeconds = Double(window) / OpusFormat.sampleRate
+  private static let packetsPerRecord = Int(OpusFormat.sampleRate) / OpusFormat.framesPerPacket
+  /// Buffers arrive with some jitter. A bigger jump means audio is missing between two of them.
+  private static let maximumJump: TimeInterval = 1
 
   private let store: SegmentStore
+  /// Nil keeps everything: without a working detector, storing silence is better than losing voices.
+  private var detector: (any VoiceDetecting)?
   private var monitor: SignalMonitor
-  private var encoder: OpusEncoder?
+  private var gate = VoiceGate()
+
+  private var resampler: Resampler?
   private var inputFormat: AVAudioFormat?
+  /// Samples not yet decided about, and when the first of them was captured.
+  private var samples: [Float] = []
+  private var samplesStart = Date.distantPast
+  /// The last silent windows, in case the next one brings a voice.
+  private var lead: [[Float]] = []
+  private var listeningSince: Date?
+
+  private var encoder: OpusEncoder?
   private var writer: SegmentWriter?
-  private var pending: [Data] = []
-  private var secondsSinceReport: TimeInterval = 0
+  private var packets: [Data] = []
+  private var heardSeconds: TimeInterval = 0
+  private var storedSeconds: TimeInterval = 0
 
-  private static let packetsPerRecord = Int(OpusFormat.sampleRate) / OpusFormat.framesPerPacket
-
-  public init(store: SegmentStore, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+  public init(
+    store: SegmentStore, detector: sending (any VoiceDetecting)?,
+    now: TimeInterval = ProcessInfo.processInfo.systemUptime
+  ) {
     self.store = store
+    self.detector = detector
     monitor = SignalMonitor(now: now)
   }
 
@@ -25,44 +45,25 @@ public actor CapturePipeline {
     monitor = SignalMonitor(now: now)
   }
 
-  /// Stores one buffer. `capturedAt` is when its first sample was recorded.
+  /// Takes one buffer. `capturedAt` is when its first sample was recorded.
   public func consume(
     _ source: AVReadOnlyAudioPCMBuffer, capturedAt: Date,
     now: TimeInterval = ProcessInfo.processInfo.systemUptime
   ) throws -> SignalMonitor.Verdict? {
-    do { return try store(AVAudioPCMBuffer(copying: source), capturedAt: capturedAt, now: now) } catch {
+    let buffer = AVAudioPCMBuffer(copying: source)
+    guard buffer.frameLength > 0 else { return nil }
+    do { try take(buffer, capturedAt: capturedAt) } catch {
       // A half-written record makes everything after it unreadable, so never continue the same file.
       writer = nil
       encoder = nil
-      inputFormat = nil
-      pending = []
+      packets = []
+      startListeningAgain()
       throw error
     }
-  }
-
-  private func store(
-    _ buffer: AVAudioPCMBuffer, capturedAt: Date, now: TimeInterval
-  ) throws -> SignalMonitor.Verdict? {
-    guard buffer.frameLength > 0 else { return nil }
     let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
-
-    if inputFormat != buffer.format {
-      try closeSegment()
-      encoder = try OpusEncoder(inputFormat: buffer.format)
-      inputFormat = buffer.format
-    }
-    let writer = try writer ?? openSegment(at: capturedAt)
-    pending += try encoder?.encode(buffer) ?? []
-    if pending.count >= Self.packetsPerRecord {
-      try writer.append(pending)
-      pending = []
-    }
     let isDigitalSilence = buffer.isDigitalSilence
     // A dead microphone also delivers buffers; counting them would hide the loss.
-    if !isDigitalSilence { secondsSinceReport += seconds }
-    if Double(writer.packetCount * OpusFormat.framesPerPacket) / OpusFormat.sampleRate >= Self.segmentSeconds {
-      try closeSegment()
-    }
+    if !isDigitalSilence { heardSeconds += seconds }
     return monitor.received(seconds: seconds, isDigitalSilence: isDigitalSilence, now: now)
   }
 
@@ -70,26 +71,89 @@ public actor CapturePipeline {
     monitor.tick(now: now)
   }
 
-  /// Seconds of real audio stored since the previous call.
-  public func takeRecordedSeconds() -> TimeInterval {
-    defer { secondsSinceReport = 0 }
-    return secondsSinceReport
+  /// Seconds listened to and seconds kept since the previous call.
+  public func takeSeconds() -> (heard: TimeInterval, stored: TimeInterval) {
+    defer { (heardSeconds, storedSeconds) = (0, 0) }
+    return (heardSeconds, storedSeconds)
   }
 
-  public func finish() throws { try closeSegment() }
+  /// Closes the current segment. What was only being remembered in case a voice followed is forgotten.
+  public func finish() throws {
+    defer { startListeningAgain() }
+    if writer != nil { try write(samples) }
+    try closeSegment()
+  }
 
-  private func openSegment(at date: Date) throws -> SegmentWriter {
-    let new = try SegmentWriter(directory: store.directory, startedAt: date, wrapper: store.wrapper)
-    writer = new
-    return new
+  private func startListeningAgain() {
+    samples = []
+    lead = []
+    gate = VoiceGate()
+    listeningSince = nil
+    resampler = nil
+    inputFormat = nil
+  }
+
+  private func take(_ buffer: AVAudioPCMBuffer, capturedAt: Date) throws {
+    let expected = samplesStart + Double(samples.count) / OpusFormat.sampleRate
+    let hasJumped = abs(capturedAt.timeIntervalSince(expected)) > Self.maximumJump
+    if listeningSince != nil, hasJumped || inputFormat != buffer.format { try finish() }
+    if listeningSince == nil {
+      listeningSince = capturedAt
+      samplesStart = capturedAt
+      inputFormat = buffer.format
+      resampler = try Resampler(inputFormat: buffer.format)
+    }
+    samples += try resampler?.samples(from: buffer) ?? []
+
+    while samples.count >= Self.window {
+      let window = Array(samples.prefix(Self.window))
+      try decide(window, start: samplesStart)
+      samples.removeFirst(Self.window)
+      samplesStart += Self.windowSeconds
+    }
+  }
+
+  private func decide(_ window: [Float], start: Date) throws {
+    guard gate.shouldKeep(probability: probability(in: window)) else {
+      try closeSegment()
+      lead.append(window)
+      if lead.count > VoiceGate.leadWindows { lead.removeFirst() }
+      return
+    }
+    if writer == nil {
+      writer = try SegmentWriter(
+        directory: store.directory, startedAt: start - Double(lead.count) * Self.windowSeconds,
+        listeningSince: listeningSince, wrapper: store.wrapper)
+      encoder = try OpusEncoder()
+    }
+    try write(lead.flatMap(\.self) + window)
+    lead = []
+    let written = Double((writer?.packetCount ?? 0) * OpusFormat.framesPerPacket) / OpusFormat.sampleRate
+    if written >= Self.segmentSeconds { try closeSegment() }
+  }
+
+  private func probability(in window: [Float]) -> Float {
+    guard let detector else { return 1 }
+    if let found = try? detector.probability(in: window) { return found }
+    self.detector = nil
+    return 1
+  }
+
+  private func write(_ samples: [Float]) throws {
+    packets += try encoder?.encode(samples) ?? []
+    storedSeconds += Double(samples.count) / OpusFormat.sampleRate
+    if packets.count >= Self.packetsPerRecord {
+      try writer?.append(packets)
+      packets = []
+    }
   }
 
   private func closeSegment() throws {
     guard let writer else { return }
     self.writer = nil
-    let tail = pending + (try encoder?.finish() ?? [])
-    pending = []
-    encoder = try inputFormat.map(OpusEncoder.init)
+    let tail = packets + (try encoder?.finish() ?? [])
+    packets = []
+    encoder = nil
     try writer.close(with: tail)
   }
 }

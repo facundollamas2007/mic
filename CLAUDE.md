@@ -9,8 +9,8 @@ User-facing text is in Spanish, formal register. Code, comments and docs are in 
 
 1. **Recorder pilot (current).** Records continuously and measures what is lost and what it costs in battery.
    Builds and installs; the three-day test on a real phone has not started.
-2. Voice detection. Moved from the phone to the PC: filtering on the phone saves about 100 MB a day, costs battery, and
-   what it discards by mistake is lost for good.
+2. Voice detection on the phone (Silero, on the CPU). Only audio with voices is compressed and kept, with two seconds
+   before and ten after. Measured on a Mac: 3 s of CPU per hour of audio, against 27 s to compress it.
 3. Pairing with a PC at home and upload while charging. **Written and tested end to end on one Mac** with invented
    audio; not deployed to the PC, and never tried with the phone.
 4. Processing on the PC. The logic is written and tested with invented models (`Server/src/mic_server/processing.py`).
@@ -24,7 +24,6 @@ User-facing text is in Spanish, formal register. Code, comments and docs are in 
 cd Packages/CaptureCore && swift test      # works without Xcode
 Scripts/test-sync.sh                       # phone upload code against a real local server
 cd Server && uv run pytest && uv run mypy && uv run ruff check .
-Scripts/typecheck-app.sh                   # type-checks the iOS app without Xcode
 swift format lint --strict -r App Packages/CaptureCore/Sources Packages/CaptureCore/Tests
 Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 ```
@@ -38,6 +37,7 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 | What the recorder is doing and how it reacts to every event | `CaptureCore/CaptureStateMachine.swift` |
 | Detecting a microphone that died without an error | `CaptureCore/SignalMonitor.swift` |
 | Opus encoding and decoding (system codec, no libopus) | `CaptureCore/OpusCodec.swift` |
+| What is worth keeping: detector and margins | `CaptureCore/VoiceDetector.swift` |
 | Encrypted segment file format | `CaptureCore/Segment.swift` |
 | Listing, reading, exporting and deleting recordings | `CaptureCore/SegmentStore.swift` |
 | Keychain access and the master key (this device only) | `CaptureCore/KeyVault.swift` |
@@ -64,6 +64,9 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 - The segment format is implemented twice, `CaptureCore/Segment.swift` and `Server/src/mic_server/segments.py`. Change
   both together and regenerate `Server/tests/fixtures` (see `StorageTests.swift`).
 - Recordings only go to a computer on the local network that the person confirmed, never to the internet.
+- Time without segments is silence only if `listeningSince` says the phone was listening. Otherwise it is lost audio.
+- It must run every day without being touched. `CheckCaptureIntent` exists for Shortcuts automations: it does nothing
+  while recording works and brings the app to the front only if iOS closed it.
 - A pause chosen by the person is never undone automatically.
 - iOS cannot start the microphone from the background; resuming after an interruption is the only exception.
 - Use the iOS 27 session notifications (`didBecomeInactive`, `resumptionRecommendation`), not the deprecated

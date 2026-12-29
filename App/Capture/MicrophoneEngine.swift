@@ -28,9 +28,8 @@ final class MicrophoneEngine {
       of: CapturedBuffer.self, bufferingPolicy: .bufferingNewest(Int(120 / Self.bufferSeconds)))
     try input.installAudioTap(
       onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate * Self.bufferSeconds), format: format
-    ) { buffer, _ in
-      let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
-      continuation.yield(CapturedBuffer(audio: buffer, capturedAt: Date(timeIntervalSinceNow: -seconds)))
+    ) { buffer, time in
+      continuation.yield(CapturedBuffer(audio: buffer, capturedAt: Self.date(of: time, buffer)))
     }
     engine.prepare()
     do { try engine.start() } catch {
@@ -41,6 +40,15 @@ final class MicrophoneEngine {
     self.engine = engine
     self.continuation = continuation
     return stream
+  }
+
+  /// When the buffer was captured, not when it was delivered: iOS can deliver several late and together.
+  private nonisolated static func date(of time: AVAudioTime, _ buffer: AVReadOnlyAudioPCMBuffer) -> Date {
+    guard time.isHostTimeValid else {
+      return Date(timeIntervalSinceNow: -Double(buffer.frameLength) / buffer.format.sampleRate)
+    }
+    let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+    return Date(timeIntervalSinceNow: AVAudioTime.seconds(forHostTime: time.hostTime) - now)
   }
 
   func stop() {

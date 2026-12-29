@@ -47,12 +47,16 @@ class Models:
         )
 
 
-def receive(service: Service, minutes: Sequence[int]) -> None:
+def receive(service: Service, minutes: Sequence[int], listening_since: int | None = None) -> None:
+    """Minutes in a row mean the phone was listening since the first of them, unless told otherwise."""
     service.pair()
     device = UUID(service.storage.devices()[0][0])
     for minute in minutes:
         started = DAY + timedelta(minutes=minute)
-        segment = Segment(uuid4(), started, 16_000, 320, [b"x"] * 3000, True)
+        if minute - 1 not in minutes:
+            since = started
+        heard_since = since if listening_since is None else DAY + timedelta(minutes=listening_since)
+        segment = Segment(uuid4(), started, heard_since, 16_000, 320, [b"x"] * 3000, True)
         service.storage.add_segment(device, segment, str(minute).encode(), bytes(32))
 
 
@@ -62,7 +66,8 @@ def readable_segments(service: Service, monkeypatch: pytest.MonkeyPatch) -> None
 
     def read(segment_id: UUID) -> Segment:
         item = next(item for item in service.storage.unprocessed() if item.id == segment_id)
-        return Segment(segment_id, datetime.fromtimestamp(item.when.start, UTC), 16_000, 320, [], True)
+        started = datetime.fromtimestamp(item.when.start, UTC)
+        return Segment(segment_id, started, started, 16_000, 320, [], True)
 
     monkeypatch.setattr(service.storage, "read_segment", read)
 
@@ -104,6 +109,14 @@ def test_missing_audio_inside_a_conversation_is_shown(service: Service) -> None:
     assert item["has_gaps"]
     detail = service.client.get(f"/v1/conversations/{item['id']}", headers=headers).json()
     assert detail["gaps"] == [{"start_ms": 59_000, "end_ms": 179_000}]
+
+
+def test_silence_the_phone_skipped_is_not_missing_audio(service: Service) -> None:
+    receive(service, [0, 3, 6], listening_since=0)
+    models = Models({0: [("A", "uno")], 3: [("A", "dos")], 6: [("A", "tres")]}, {})
+    assert Processor(service.storage, service.library, models, models).run(finish=True) == 1
+    [item] = titles(service, service.pair())
+    assert (item["preview"], item["has_gaps"]) == ("uno dos tres", False)
 
 
 def test_a_damaged_file_is_shown_as_missing_audio(service: Service, monkeypatch: pytest.MonkeyPatch) -> None:

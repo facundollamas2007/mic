@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS devices (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS segments (
   id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id), started_at TEXT NOT NULL,
-  seconds REAL NOT NULL, is_complete INTEGER NOT NULL, bytes INTEGER NOT NULL, sha256 BLOB NOT NULL,
+  listening_since TEXT NOT NULL, seconds REAL NOT NULL, is_complete INTEGER NOT NULL,
+  bytes INTEGER NOT NULL, sha256 BLOB NOT NULL,
   protected_key BLOB NOT NULL, path TEXT NOT NULL, received_at TEXT NOT NULL, processed_at TEXT,
   audio_deleted_at TEXT
 ) STRICT;

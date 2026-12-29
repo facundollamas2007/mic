@@ -48,7 +48,7 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
   func recordsSegmentsThatDecodeToTheSameAudio(rate: Double, channels: UInt32) async throws {
     let store = try makeStore()
     defer { try? FileManager.default.removeItem(at: store.directory) }
-    let pipeline = CapturePipeline(store: store, now: 0)
+    let pipeline = CapturePipeline(store: store, detector: nil, now: 0)
     let begin = Date(timeIntervalSince1970: 1_800_000_000)
     for step in 0..<650 {
       let time = Double(step) * 0.1
@@ -56,7 +56,9 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
         try buffer(rate: rate, channels: channels, from: time, seconds: 0.1), capturedAt: begin + time, now: time)
     }
     try await pipeline.finish()
-    #expect(abs(await pipeline.takeRecordedSeconds() - 65) < 0.001)
+    let seconds = await pipeline.takeSeconds()
+    #expect(abs(seconds.heard - 65) < 0.001)
+    #expect(abs(seconds.stored - 65) < 0.1)
 
     let segments = try store.segments()
     #expect(segments.count == 2)
@@ -77,10 +79,11 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
   @Test func storesAboutTwentyFourKilobitsAndNoReadableAudio() async throws {
     let store = try makeStore()
     defer { try? FileManager.default.removeItem(at: store.directory) }
-    let pipeline = CapturePipeline(store: store, now: 0)
+    let pipeline = CapturePipeline(store: store, detector: nil, now: 0)
     for step in 0..<30 {
       _ = try await pipeline.consume(
-        try buffer(rate: 48_000, from: Double(step), seconds: 1), capturedAt: .now, now: Double(step))
+        try buffer(rate: 48_000, from: Double(step), seconds: 1),
+        capturedAt: Date(timeIntervalSince1970: 1_800_000_000) + Double(step), now: Double(step))
     }
     try await pipeline.finish()
     let segment = try #require(try store.segments().first)
@@ -97,7 +100,7 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
   func writesTheFixtureForTheServer() async throws {
     let store = try makeStore()
     defer { try? FileManager.default.removeItem(at: store.directory) }
-    let pipeline = CapturePipeline(store: store, now: 0)
+    let pipeline = CapturePipeline(store: store, detector: nil, now: 0)
     for step in 0..<3 {
       _ = try await pipeline.consume(
         try buffer(rate: 48_000, from: Double(step), seconds: 1),
@@ -191,7 +194,7 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
     defer { try? FileManager.default.removeItem(at: store.directory) }
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     for age in [10.0, 8, 1] {
-      let pipeline = CapturePipeline(store: store, now: 0)
+      let pipeline = CapturePipeline(store: store, detector: nil, now: 0)
       _ = try await pipeline.consume(
         try buffer(rate: 48_000, from: 0, seconds: 2), capturedAt: now - age * 86_400, now: 0)
       try await pipeline.finish()
@@ -212,12 +215,13 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
   @Test func aStorageFailureStartsANewSegment() async throws {
     let store = try makeStore()
     defer { try? FileManager.default.removeItem(at: store.directory) }
-    let pipeline = CapturePipeline(store: store, now: 0)
+    let pipeline = CapturePipeline(store: store, detector: nil, now: 0)
     let second = try buffer(rate: 48_000, from: 0, seconds: 1)
     try FileManager.default.removeItem(at: store.directory)
-    await #expect(throws: (any Error).self) { try await pipeline.consume(second, capturedAt: .now, now: 1) }
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    await #expect(throws: (any Error).self) { try await pipeline.consume(second, capturedAt: start, now: 1) }
     try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
-    for step in 2..<5 { _ = try await pipeline.consume(second, capturedAt: .now, now: Double(step)) }
+    for step in 1..<4 { _ = try await pipeline.consume(second, capturedAt: start + Double(step), now: Double(step)) }
     try await pipeline.finish()
     let segments = try store.segments()
     #expect(segments.count == 1)
@@ -229,7 +233,7 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
   @Test func deadMicrophoneIsReportedThroughThePipeline() async throws {
     let store = try makeStore()
     defer { try? FileManager.default.removeItem(at: store.directory) }
-    let pipeline = CapturePipeline(store: store, now: 0)
+    let pipeline = CapturePipeline(store: store, detector: nil, now: 0)
     let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
     let zeros = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000))
     zeros.frameLength = 48_000
@@ -238,6 +242,6 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
     var verdicts: [SignalMonitor.Verdict?] = []
     for second in 1...4 { verdicts.append(try await pipeline.consume(silent, capturedAt: .now, now: Double(second))) }
     #expect(verdicts == [nil, nil, .lost(.silentInput), nil])
-    #expect(await pipeline.takeRecordedSeconds() == 0, "zeros must not count as recorded time")
+    #expect(await pipeline.takeSeconds().heard == 0, "zeros must not count as recorded time")
   }
 }

@@ -9,4 +9,5 @@ public enum CaptureError: Error, Equatable, Sendable {
   case unsupportedSegmentVersion(Int)
   case corruptSegment
   case nothingToExport
+  case voiceDetectorUnavailable
 }

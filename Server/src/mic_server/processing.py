@@ -105,6 +105,7 @@ class Processor:
     def _store(self, members: Sequence[StoredSegment]) -> int:
         origin = members[0].when.start
         readable = [(item, segment) for item in members if (segment := self._read(item)) is not None]
+        kept = {item for item, _ in readable}
         clip = Clip([(item.when.start - origin, segment) for item, segment in readable])
         heard = self._recognizer.recognize(clip)
         words = attribute(heard.words, heard.activity)
@@ -112,10 +113,15 @@ class Processor:
         parts = split_when_company_changes(
             turns, lambda turn: Interval(turn.start_ms / 1000, turn.end_ms / 1000), lambda turn: turn.speaker
         )
+        # The phone sends only audio with voices. The time between two segments was silence if it kept
+        # listening, and lost audio from the end of the first until it was listening again.
         holes = [
-            Interval(before.when.end - origin, after.when.start - origin)
+            Interval(before.when.end - origin, after.listening_since - origin)
             for before, after in pairwise(item for item, _ in readable)
-            if after.when.start - before.when.end > SEAM_SECONDS
+            if after.listening_since - before.when.end > SEAM_SECONDS
+        ]
+        holes += [
+            Interval(item.when.start - origin, item.when.end - origin) for item in members if item not in kept
         ]
         with self._storage.database.connect() as db:
             for part in parts:
@@ -148,7 +154,7 @@ class Processor:
         whole = Interval(start / 1000, end / 1000)
         gaps = [
             Gap(start_ms=round(hole.start * 1000) - start, end_ms=round(hole.end * 1000) - start)
-            for hole in holes
+            for hole in sorted(holes)
             if whole.start <= hole.start and hole.end <= whole.end
         ]
         started_at = datetime.fromtimestamp(0, UTC) + timedelta(seconds=origin, milliseconds=start)

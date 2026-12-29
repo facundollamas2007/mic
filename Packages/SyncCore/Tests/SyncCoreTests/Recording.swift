@@ -5,7 +5,7 @@ import Testing
 
 /// Records noise through the real pipeline, as the phone would.
 func record(seconds: Int, at date: Date, in store: SegmentStore) async throws {
-  let pipeline = CapturePipeline(store: store, now: 0)
+  let pipeline = CapturePipeline(store: store, detector: nil, now: 0)
   let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
   for second in 0..<seconds {
     let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000))

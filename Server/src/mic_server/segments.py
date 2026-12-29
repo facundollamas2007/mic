@@ -24,6 +24,8 @@ REFERENCE_DATE = datetime(2001, 1, 1, tzinfo=UTC)
 class Segment:
     id: UUID
     started_at: datetime
+    # Since when the phone was listening without a break. Time between segments after this was silence.
+    listening_since: datetime
     sample_rate: int
     frames_per_packet: int
     packets: list[bytes]
@@ -70,6 +72,8 @@ def parse(data: bytes, key: bytes) -> Segment:
             raise InvalidSegment
         segment_id = UUID(fields["id"])
         started_at = REFERENCE_DATE + timedelta(seconds=float(fields["startedAt"]))
+        since = fields.get("listeningSince")
+        listening_since = started_at if since is None else REFERENCE_DATE + timedelta(seconds=float(since))
         sample_rate, frames = int(fields["sampleRate"]), int(fields["framesPerPacket"])
         cipher = AESGCM(key)
     except (ValueError, KeyError, TypeError, OverflowError) as error:
@@ -94,7 +98,7 @@ def parse(data: bytes, key: bytes) -> Segment:
         index += 1
     if is_complete and not reader.at_end:
         raise InvalidSegment
-    return Segment(segment_id, started_at, sample_rate, frames, packets, is_complete)
+    return Segment(segment_id, started_at, listening_since, sample_rate, frames, packets, is_complete)
 
 
 def _unpack(data: bytes) -> list[bytes]:

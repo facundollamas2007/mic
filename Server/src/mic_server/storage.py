@@ -24,6 +24,7 @@ class StoredSegment:
     id: UUID
     # Unix time, in seconds.
     when: Interval
+    listening_since: float
 
 
 def _hash(secret: str) -> bytes:
@@ -128,8 +129,8 @@ class Storage:
         self._write(self._folder / relative, data)
         with self.database.connect() as db:
             db.execute(
-                "INSERT INTO segments (id, device_id, started_at, seconds, is_complete, bytes, sha256,"
-                " protected_key, path, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO segments (id, device_id, started_at, listening_since, seconds, is_complete,"
+                " bytes, sha256, protected_key, path, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET seconds = excluded.seconds,"
                 " is_complete = excluded.is_complete, bytes = excluded.bytes, sha256 = excluded.sha256,"
                 " received_at = excluded.received_at",
@@ -137,6 +138,7 @@ class Storage:
                     str(segment.id),
                     str(device_id),
                     segment.started_at.isoformat(),
+                    segment.listening_since.isoformat(),
                     segment.seconds,
                     segment.is_complete,
                     len(data),
@@ -159,13 +161,14 @@ class Storage:
     def unprocessed(self) -> list[StoredSegment]:
         with self.database.connect() as db:
             rows = db.execute(
-                "SELECT id, started_at, seconds FROM segments WHERE processed_at IS NULL"
+                "SELECT id, started_at, seconds, listening_since FROM segments WHERE processed_at IS NULL"
                 " AND audio_deleted_at IS NULL ORDER BY started_at"
             ).fetchall()
         result: list[StoredSegment] = []
-        for segment_id, started_at, seconds in rows:
+        for segment_id, started_at, seconds, since in rows:
             start = datetime.fromisoformat(started_at).timestamp()
-            result.append(StoredSegment(UUID(segment_id), Interval(start, start + seconds)))
+            when = Interval(start, start + seconds)
+            result.append(StoredSegment(UUID(segment_id), when, datetime.fromisoformat(since).timestamp()))
         return result
 
     @staticmethod

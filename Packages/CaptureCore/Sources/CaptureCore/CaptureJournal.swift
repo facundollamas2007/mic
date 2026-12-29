@@ -13,7 +13,10 @@ public struct JournalEntry: Codable, Equatable, Sendable {
   public var date: Date
   public var kind: Kind
   public var reason: GapReason?
+  /// Audio listened to, silence included.
   public var recordedSeconds: Double?
+  /// Part of it that had voices and was kept.
+  public var storedSeconds: Double?
   /// 0...1, only on heartbeats.
   public var battery: Double?
   public var isCharging: Bool?
@@ -21,13 +24,15 @@ public struct JournalEntry: Codable, Equatable, Sendable {
   public var detail: String?
 
   public init(
-    date: Date, kind: Kind, reason: GapReason? = nil, recordedSeconds: Double? = nil, battery: Double? = nil,
+    date: Date, kind: Kind, reason: GapReason? = nil, recordedSeconds: Double? = nil, storedSeconds: Double? = nil,
+    battery: Double? = nil,
     isCharging: Bool? = nil, thermalState: Int? = nil, detail: String? = nil
   ) {
     self.date = date
     self.kind = kind
     self.reason = reason
     self.recordedSeconds = recordedSeconds
+    self.storedSeconds = storedSeconds
     self.battery = battery
     self.isCharging = isCharging
     self.thermalState = thermalState
@@ -86,6 +91,9 @@ public actor CaptureJournal {
     try append(JournalEntry(date: date, kind: .gapClosed))
     try append(JournalEntry(date: date, kind: .paused))
   }
+
+  /// The person wants to be recorded: started and not paused since.
+  public var isSessionOpen: Bool { entries.last { Self.sessionKinds.contains($0.kind) }?.kind == .started }
 
   public func report(from start: Date, to end: Date) -> CaptureReport {
     CaptureReport(entries: entries, from: start, to: end)

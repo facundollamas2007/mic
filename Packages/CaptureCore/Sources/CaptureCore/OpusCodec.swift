@@ -26,33 +26,54 @@ public enum OpusFormat {
   }
 }
 
-/// Resamples microphone buffers and compresses them. Not thread safe: owned by `CapturePipeline`.
+/// Turns microphone buffers of any format into 16 kHz mono samples. Not thread safe: owned by `CapturePipeline`.
+final class Resampler {
+  private let converter: AVAudioConverter
+  private let pcm: AVAudioFormat
+
+  init(inputFormat: AVAudioFormat) throws {
+    pcm = try OpusFormat.pcm()
+    guard let converter = AVAudioConverter(from: inputFormat, to: pcm) else {
+      throw CaptureError.unsupportedAudioFormat
+    }
+    converter.downmix = inputFormat.channelCount > 1
+    self.converter = converter
+  }
+
+  func samples(from buffer: AVAudioPCMBuffer) throws -> [Float] {
+    let ratio = OpusFormat.sampleRate / buffer.format.sampleRate
+    let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+    guard let output = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: capacity) else {
+      throw CaptureError.conversionFailed
+    }
+    try run(converter, input: buffer, into: output)
+    guard let channel = output.floatChannelData?[0] else { return [] }
+    return Array(UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))
+  }
+}
+
+/// Compresses 16 kHz mono samples. Not thread safe: owned by `CapturePipeline`.
 final class OpusEncoder {
-  private let resampler: AVAudioConverter
   private let encoder: AVAudioConverter
   private let pcm: AVAudioFormat
   private let opus: AVAudioFormat
 
-  init(inputFormat: AVAudioFormat) throws {
+  init() throws {
     pcm = try OpusFormat.pcm()
     opus = try OpusFormat.opus()
-    guard let resampler = AVAudioConverter(from: inputFormat, to: pcm),
-      let encoder = AVAudioConverter(from: pcm, to: opus)
-    else { throw CaptureError.unsupportedAudioFormat }
-    resampler.downmix = inputFormat.channelCount > 1
+    guard let encoder = AVAudioConverter(from: pcm, to: opus) else { throw CaptureError.unsupportedAudioFormat }
     encoder.bitRate = OpusFormat.bitRate
-    self.resampler = resampler
     self.encoder = encoder
   }
 
-  func encode(_ buffer: AVAudioPCMBuffer) throws -> [Data] {
-    let ratio = OpusFormat.sampleRate / buffer.format.sampleRate
-    let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-    guard let resampled = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: capacity) else {
-      throw CaptureError.conversionFailed
-    }
-    _ = try run(resampler, input: buffer, into: resampled)
-    return try compress(resampled.frameLength > 0 ? resampled : nil, ending: false)
+  func encode(_ samples: [Float]) throws -> [Data] {
+    guard !samples.isEmpty else { return [] }
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: AVAudioFrameCount(samples.count)),
+      let channel = buffer.floatChannelData?[0]
+    else { throw CaptureError.conversionFailed }
+    channel.update(from: samples, count: samples.count)
+    buffer.frameLength = buffer.frameCapacity
+    return try compress(buffer, ending: false)
   }
 
   /// Flushes the codec so the last words of a segment are not lost.
