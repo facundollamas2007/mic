@@ -1,0 +1,39 @@
+name: Mic
+options:
+  bundleIdPrefix: com.facundollamas
+  developmentLanguage: es
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    DEVELOPMENT_TEAM: ${MIC_TEAM_ID}
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  CaptureCore:
+    path: Packages/CaptureCore
+targets:
+  Mic:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: CaptureCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.facundollamas.mic
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: App/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Mic
+        NSMicrophoneUsageDescription: El micrófono se utiliza para grabar las conversaciones mientras la grabación esté activa. El audio se guarda cifrado en este teléfono.
+        UIBackgroundModes: [audio]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false

@@ -1,0 +1,300 @@
+import AVFAudio
+import CaptureCore
+import OSLog
+import Observation
+import UIKit
+
+/// Runs the recorder: feeds events to `CaptureStateMachine` and carries out the effects it returns.
+@MainActor
+@Observable
+final class CaptureController {
+  static let shared = CaptureController()
+
+  private(set) var phase: CapturePhase = .stopped
+  private(set) var today: CaptureReport?
+  private(set) var problem: String?
+  private(set) var noticesAllowed = true
+
+  static let audioRetention: TimeInterval = 7 * 86_400
+  private static let journalRetention: TimeInterval = 30 * 86_400
+  private static let checkInterval: Duration = .seconds(3)
+  private static let heartbeatInterval: TimeInterval = 60
+  private static let cleanupInterval: TimeInterval = 3600
+
+  @ObservationIgnored private var machine = CaptureStateMachine()
+  @ObservationIgnored private let microphone = MicrophoneEngine()
+  @ObservationIgnored private let notices = CaptureNotices()
+  @ObservationIgnored private var storage: Storage?
+  @ObservationIgnored private var hasLaunched = false
+  @ObservationIgnored private var consumer: Task<Void, Never>?
+  @ObservationIgnored private var journalWrites: Task<Void, Never>?
+  @ObservationIgnored private var retry: Task<Void, Never>?
+  @ObservationIgnored private var checks: Task<Void, Never>?
+  @ObservationIgnored private var sessionObservers: [NotificationCenter.ObservationToken] = []
+  @ObservationIgnored private let log = Logger(subsystem: "com.facundollamas.mic", category: "capture")
+
+  private struct Storage {
+    let store: SegmentStore
+    let journal: CaptureJournal
+    let pipeline: CapturePipeline
+  }
+
+  var store: SegmentStore? { storage?.store }
+
+  private init() {
+    UIDevice.current.isBatteryMonitoringEnabled = true
+    observeSystem()
+  }
+
+  // MARK: - Commands
+
+  /// Opens the storage and resumes recording if the previous run ended without being asked to.
+  func launch() async {
+    guard !hasLaunched, let storage = openStorage() else { return }
+    hasLaunched = true
+    do {
+      if try await storage.journal.recoverFromTermination() { await start() }
+    } catch { fail("No se pudo actualizar el registro de la grabación.", error) }
+    await deleteExpired()
+    await refresh()
+  }
+
+  private func openStorage() -> Storage? {
+    if let storage { return storage }
+    do {
+      let folder = URL.applicationSupportDirectory.appending(path: "Capture")
+      let store = try SegmentStore(directory: folder, wrapper: MasterKeyWrapper(master: try KeyVault.masterKey()))
+      let journal = try CaptureJournal(url: folder.appending(path: "journal.jsonl"))
+      storage = Storage(store: store, journal: journal, pipeline: CapturePipeline(store: store))
+    } catch { fail("No se pudo abrir el almacenamiento de grabaciones.", error) }
+    return storage
+  }
+
+  func start() async {
+    await launch()
+    guard storage != nil else { return }
+    guard await AVAudioApplication.requestRecordPermission() else {
+      problem = "La aplicación no tiene permiso para usar el micrófono. Habilítelo en Ajustes."
+      return
+    }
+    noticesAllowed = await notices.requestPermission()
+    problem = nil
+    if !phase.isWanted { record(JournalEntry(date: .now, kind: .started)) }
+    send(.start)
+  }
+
+  /// Returns once the pause is on disk, so it holds even if the app is closed right after.
+  func pause() async {
+    guard let storage = openStorage() else { return }
+    if phase.isWanted {
+      send(.pause)
+      record(heartbeatAfterConsumerEnds: .paused)
+      await journalWrites?.value
+    } else {
+      do { try await storage.journal.pauseAfterTermination(at: .now) } catch {
+        fail("No se pudo actualizar el registro de la grabación.", error)
+      }
+      notices.disarmSilenceNotice()
+    }
+  }
+
+  func becameActive() async {
+    send(.becameActive)
+    await deleteExpired()
+    await refresh()
+  }
+
+  /// Updates the numbers of the day shown on screen.
+  func refresh() async {
+    guard let storage else { return }
+    if phase == .recording { await heartbeat() }
+    await journalWrites?.value
+    today = await storage.journal.report(from: Calendar.current.startOfDay(for: .now), to: .now)
+  }
+
+  // MARK: - State machine
+
+  private func send(_ event: CaptureEvent) {
+    let effects = machine.handle(event)
+    phase = machine.phase
+    for effect in effects { perform(effect) }
+  }
+
+  private func perform(_ effect: CaptureEffect) {
+    switch effect {
+    case .startEngine: startEngine()
+    case .stopEngine: phase.isWanted ? microphone.stop() : microphone.release()
+    case .scheduleRetry(let seconds):
+      retry?.cancel()
+      retry = Task { [weak self] in
+        try? await Task.sleep(for: .seconds(seconds))
+        guard !Task.isCancelled else { return }
+        self?.send(.retryDue)
+      }
+    case .cancelRetry: retry?.cancel()
+    case .openGap(let reason):
+      record(JournalEntry(date: .now, kind: .gapOpened, reason: reason))
+      if reason == .interruption { armSilenceNotice(after: CaptureNotices.interruptionDelay) }
+    case .closeGap: record(JournalEntry(date: .now, kind: .gapClosed))
+    case .alert(let reason):
+      record(JournalEntry(date: .now, kind: .alertShown, reason: reason))
+      Task { await notices.showAlert(reason.explanation) }
+    case .armSilenceNotice:
+      armSilenceNotice(after: CaptureNotices.usualDelay)
+      startChecks()
+    case .disarmSilenceNotice:
+      checks?.cancel()
+      notices.disarmSilenceNotice()
+    }
+  }
+
+  private func startEngine() {
+    guard let pipeline = storage?.pipeline else { return send(.engineFailed) }
+    let buffers: AsyncStream<CapturedBuffer>
+    do { buffers = try microphone.start() } catch {
+      log.error("Engine did not start: \((error as NSError).code)")
+      return send(.engineFailed)
+    }
+    let previous = consumer
+    consumer = Task { [weak self] in
+      // The previous run must finish writing first, or segments would interleave.
+      await previous?.value
+      await pipeline.prepare()
+      do {
+        for await buffer in buffers {
+          let verdict = try await pipeline.consume(buffer.audio, capturedAt: buffer.capturedAt)
+          if let verdict { self?.apply(verdict) }
+        }
+        try await pipeline.finish()
+      } catch { self?.storageFailed(error) }
+    }
+    record(JournalEntry(date: .now, kind: .routeChanged, detail: microphone.routeDescription))
+    send(.engineStarted)
+  }
+
+  private func apply(_ verdict: SignalMonitor.Verdict) {
+    switch verdict {
+    case .healthy: send(.inputReceived)
+    case .lost(let reason): send(.inputLost(reason))
+    }
+  }
+
+  private func storageFailed(_ error: any Error) {
+    fail("No se pudo guardar el audio. Compruebe el espacio disponible en el teléfono.", error)
+    send(.inputLost(.engineFailure))
+  }
+
+  private func fail(_ message: String, _ error: any Error) {
+    problem = message
+    log.error("\(String(describing: type(of: error)), privacy: .public) \((error as NSError).code)")
+  }
+
+  // MARK: - Health
+
+  private func startChecks() {
+    checks?.cancel()
+    checks = Task { [weak self] in
+      var lastHeartbeat = Date.now
+      var lastCleanup = Date.now
+      while !Task.isCancelled {
+        try? await Task.sleep(for: Self.checkInterval, tolerance: .seconds(1))
+        guard !Task.isCancelled, let self, let pipeline = self.storage?.pipeline else { return }
+        if let verdict = await pipeline.tick() { self.apply(verdict) }
+        guard Date.now.timeIntervalSince(lastHeartbeat) >= Self.heartbeatInterval else { continue }
+        lastHeartbeat = .now
+        await self.heartbeat()
+        if self.phase == .recording { self.armSilenceNotice(after: CaptureNotices.usualDelay) }
+        if Date.now.timeIntervalSince(lastCleanup) >= Self.cleanupInterval {
+          lastCleanup = .now
+          await self.deleteExpired()
+        }
+      }
+    }
+  }
+
+  private func armSilenceNotice(after delay: TimeInterval) {
+    Task {
+      await notices.armSilenceNotice(after: delay)
+      // The person may have paused while iOS was scheduling it.
+      if !phase.isWanted { notices.disarmSilenceNotice() }
+    }
+  }
+
+  private func heartbeat() async {
+    guard let pipeline = storage?.pipeline else { return }
+    record(status(recordedSeconds: await pipeline.takeRecordedSeconds()))
+  }
+
+  private func status(recordedSeconds: TimeInterval) -> JournalEntry {
+    let device = UIDevice.current
+    return JournalEntry(
+      date: .now, kind: .heartbeat, recordedSeconds: recordedSeconds,
+      battery: device.batteryLevel >= 0 ? Double(device.batteryLevel) : nil,
+      isCharging: device.batteryState == .charging || device.batteryState == .full,
+      thermalState: ProcessInfo.processInfo.thermalState.rawValue)
+  }
+
+  // MARK: - Journal
+
+  /// Writes are chained so entries reach the file in the order they happened.
+  private func record(_ entry: JournalEntry) {
+    guard let journal = storage?.journal else { return }
+    let previous = journalWrites
+    journalWrites = Task { [weak self] in
+      await previous?.value
+      do { try await journal.append(entry) } catch {
+        self?.fail("No se pudo actualizar el registro de la grabación.", error)
+      }
+    }
+  }
+
+  /// The last seconds are only counted once the consumer has stored them.
+  private func record(heartbeatAfterConsumerEnds kind: JournalEntry.Kind) {
+    guard let storage else { return }
+    let date = Date.now
+    let finished = consumer
+    let previous = journalWrites
+    var last = status(recordedSeconds: 0)
+    journalWrites = Task { [weak self] in
+      await previous?.value
+      await finished?.value
+      last.recordedSeconds = await storage.pipeline.takeRecordedSeconds()
+      do {
+        try await storage.journal.append(last)
+        try await storage.journal.append(JournalEntry(date: date, kind: kind))
+      } catch { self?.fail("No se pudo actualizar el registro de la grabación.", error) }
+    }
+  }
+
+  func deleteExpired() async {
+    guard let storage else { return }
+    do {
+      try storage.store.deleteSegments(before: .now - Self.audioRetention)
+      try await storage.journal.deleteEntries(before: .now - Self.journalRetention)
+    } catch { fail("No se pudieron eliminar las grabaciones vencidas.", error) }
+  }
+
+  // MARK: - System events
+
+  private func observeSystem() {
+    // iOS 27 lifecycle notifications. The older interruption notification can miss its "ended" half.
+    let session = AVAudioSession.sharedInstance()
+    sessionObservers = [
+      NotificationCenter.default.addObserver(of: session, for: .didBecomeInactive) { [weak self] message in
+        if case .systemInterruption = message.deactivationResult { self?.send(.interruptionBegan) }
+      },
+      NotificationCenter.default.addObserver(of: session, for: .resumptionRecommendation) { [weak self] message in
+        if message.recommendation == .shouldResume { self?.send(.interruptionEnded) }
+      },
+    ]
+    observe(AVAudioSession.mediaServicesWereResetNotification) { _ in .mediaServicesReset }
+    observe(.AVAudioEngineConfigurationChange) { _ in .configurationChanged }
+  }
+
+  private func observe(_ name: Notification.Name, event: @escaping @Sendable (Notification) -> CaptureEvent) {
+    NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+      let event = event(note)
+      MainActor.assumeIsolated { self?.send(event) }
+    }
+  }
+}

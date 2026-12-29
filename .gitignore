@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+App/Resources/Info.plist
+*.micseg
+*.m4a
+*.bak-*
+CLAUDE.local.md
+Scripts/local.env
