@@ -4,6 +4,7 @@ import SwiftUI
 /// Diagnostic screen of the pilot: is it recording, how much was missed, and why.
 struct StatusView: View {
   @Environment(CaptureController.self) private var controller
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     NavigationStack {
@@ -22,8 +23,11 @@ struct StatusView: View {
       }
       .navigationTitle("Estado")
       .refreshable { await controller.refresh() }
-      .task(id: controller.phase) {
-        while !Task.isCancelled {
+      .onChange(of: controller.phase) { Task { await controller.refresh() } }
+      // The process stays alive while recording, so without this check it would keep refreshing a screen
+      // nobody sees and spend battery all day.
+      .task(id: scenePhase) {
+        while scenePhase == .active, !Task.isCancelled {
           await controller.refresh()
           try? await Task.sleep(for: .seconds(15))
         }
