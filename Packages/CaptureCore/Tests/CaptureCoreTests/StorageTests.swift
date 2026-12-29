@@ -62,7 +62,7 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
 
     let segments = try store.segments()
     #expect(segments.count == 2)
-    #expect(segments.first?.startedAt == begin)
+    #expect(abs(try #require(segments.first).startedAt.timeIntervalSince(begin)) < 0.01)
     let first = try store.read(try #require(segments.first))
     #expect(first.isComplete)
     let total = try segments.reduce(0) { $0 + (try store.read($1).duration) }

@@ -66,10 +66,13 @@ class Processor:
         pending = self._storage.unprocessed()
         if not pending:
             return 0
-        newest = max(item.when.end for item in pending)
+        # The phone skips silence, so the end of the last segment does not say how long ago the talking stopped.
+        known_until = max(self._storage.sent_until(), *(item.when.end for item in pending))
         speech = {item.id: self._speech(item) for item in pending}
         candidates = split_at_silences(part for parts in speech.values() for part in parts)
-        is_open = bool(candidates) and not finish and newest - candidates[-1].end < NEW_CONVERSATION_SECONDS
+        is_open = (
+            bool(candidates) and not finish and known_until - candidates[-1].end < NEW_CONVERSATION_SECONDS
+        )
         held = candidates.pop() if is_open else None
 
         # Silent minutes inside a conversation belong to it; leaving them out would look like lost audio.

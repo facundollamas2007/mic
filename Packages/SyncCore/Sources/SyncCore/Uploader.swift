@@ -36,6 +36,8 @@ public actor Uploader {
     with client: ServerClient, shouldContinue: @Sendable () async -> Bool = { true },
     onProgress: @Sendable (Progress) async -> Void = { _ in }
   ) async throws {
+    // Segments newer than this may still be open, so they are not known to be all here.
+    let moment = Date.now - SegmentStore.openLimit
     let segments = try pending()
     var sent = 0
     for start in stride(from: 0, to: segments.count, by: Self.batch) {
@@ -58,6 +60,7 @@ public actor Uploader {
       }
       try save()
     }
+    try await client.reportSent(until: moment)
   }
 
   private func pending() throws -> [StoredSegment] {

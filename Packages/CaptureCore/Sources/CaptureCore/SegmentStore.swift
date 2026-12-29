@@ -11,6 +11,8 @@ public struct StoredSegment: Identifiable, Equatable, Sendable {
 /// Owns the folder of encrypted recordings: creating, listing, reading, exporting and deleting them.
 public struct SegmentStore: Sendable {
   static let fileExtension = "micseg"
+  /// A segment lasts about a minute, so one older than this is no longer being written.
+  public static let openLimit: TimeInterval = 2 * CapturePipeline.segmentSeconds
 
   /// The content is already encrypted, so this class only needs to allow writing with the screen locked.
   static var writingOptions: Data.WritingOptions {
@@ -57,10 +59,9 @@ public struct SegmentStore: Sendable {
   public func finishedSegments(now: Date = .now) throws -> [StoredSegment] {
     // A segment is closed after a minute, so one started and last written over two minutes ago is finished or
     // was cut by a crash. Both dates are needed: the clock can jump while a segment is open.
-    let limit = 2 * CapturePipeline.segmentSeconds
-    return try segments().filter { segment in
+    try segments().filter { segment in
       let written = try segment.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-      return now.timeIntervalSince(segment.startedAt) > limit && now.timeIntervalSince(written ?? now) > limit
+      return min(now.timeIntervalSince(segment.startedAt), now.timeIntervalSince(written ?? now)) > Self.openLimit
     }
   }
 

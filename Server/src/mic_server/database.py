@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS pairings (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS devices (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash BLOB NOT NULL UNIQUE,
-  created_at TEXT NOT NULL, revoked_at TEXT
+  created_at TEXT NOT NULL, revoked_at TEXT, sent_until TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS segments (
   id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id), started_at TEXT NOT NULL,

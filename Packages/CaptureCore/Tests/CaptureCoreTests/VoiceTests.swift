@@ -26,7 +26,7 @@ private final class BrokenDetector: VoiceDetecting {
 
   /// Feeds `samples` in the phone's 0.4 s buffers, skipping the ones that start inside `lost`.
   private func record(
-    _ samples: [Float], detector: sending (any VoiceDetecting)?, lost: Range<Double>? = nil
+    _ samples: [Float], detector: sending (any VoiceDetecting)?, lost: Range<Double>? = nil, drift: Double = 0
   ) async throws -> (segments: [SegmentContents], heard: Double, stored: Double) {
     let folder = FileManager.default.temporaryDirectory.appending(path: "voice-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -40,7 +40,8 @@ private final class BrokenDetector: VoiceDetecting {
       let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(part.count)))
       pcm.frameLength = pcm.frameCapacity
       pcm.floatChannelData?[0].update(from: Array(part), count: part.count)
-      _ = try await pipeline.consume(AVReadOnlyAudioPCMBuffer(copying: pcm), capturedAt: start + time, now: time)
+      _ = try await pipeline.consume(
+        AVReadOnlyAudioPCMBuffer(copying: pcm), capturedAt: start + time * (1 + drift), now: time)
     }
     try await pipeline.finish()
     let seconds = await pipeline.takeSeconds()
@@ -70,6 +71,16 @@ private final class BrokenDetector: VoiceDetecting {
     let last = try #require(result.segments.last?.header)
     #expect(abs(last.startedAt.timeIntervalSince(start) - 30) < 0.5)
     #expect(last.listeningSince == last.startedAt)
+  }
+
+  /// Real clocks drift about a hundred times less; this is a whole day in a few minutes.
+  @Test func clocksDriftingApartAreNotLostAudio() async throws {
+    let result = try await record(
+      noise(seconds: 900), detector: ScriptedDetector([10...11, 890...891]), drift: 0.003)
+    #expect(result.segments.count == 2)
+    #expect(result.segments.allSatisfy { $0.header.listeningSince == start })
+    let last = try #require(result.segments.last?.header.startedAt.timeIntervalSince(start))
+    #expect(abs(last - (888 * 1.003)) < 0.7, "the time follows the clock: \(last)")
   }
 
   @Test func withoutAWorkingDetectorEverythingIsKept() async throws {

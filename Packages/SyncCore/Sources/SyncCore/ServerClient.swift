@@ -72,6 +72,12 @@ public final class ServerClient: Sendable {
     _ = try await send(request, file: segment.url)
   }
 
+  /// Tells the PC that nothing older than `moment` is left to send, so it can close the last conversation.
+  func reportSent(until moment: Date) async throws {
+    let body = try JSONEncoder().encode(["moment": moment.formatted(.iso8601)])
+    try await perform("PUT", "v1/sent-until", body: body)
+  }
+
   private func post<Answer: Decodable>(_ path: String, _ body: some Encodable) async throws -> Answer {
     try await call("POST", path, body: try JSONEncoder().encode(body))
   }

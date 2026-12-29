@@ -53,11 +53,7 @@ public actor CapturePipeline {
     let buffer = AVAudioPCMBuffer(copying: source)
     guard buffer.frameLength > 0 else { return nil }
     do { try take(buffer, capturedAt: capturedAt) } catch {
-      // A half-written record makes everything after it unreadable, so never continue the same file.
-      writer = nil
-      encoder = nil
-      packets = []
-      startListeningAgain()
+      reset()
       throw error
     }
     let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
@@ -79,12 +75,17 @@ public actor CapturePipeline {
 
   /// Closes the current segment. What was only being remembered in case a voice followed is forgotten.
   public func finish() throws {
-    defer { startListeningAgain() }
+    defer { reset() }
     if writer != nil { try write(samples) }
     try closeSegment()
   }
 
-  private func startListeningAgain() {
+  private func reset() {
+    // After a failed write the file can end in half a record, which makes everything after it unreadable. It
+    // must never be continued.
+    writer = nil
+    encoder = nil
+    packets = []
     samples = []
     lead = []
     gate = VoiceGate()
@@ -95,13 +96,17 @@ public actor CapturePipeline {
 
   private func take(_ buffer: AVAudioPCMBuffer, capturedAt: Date) throws {
     let expected = samplesStart + Double(samples.count) / OpusFormat.sampleRate
-    let hasJumped = abs(capturedAt.timeIntervalSince(expected)) > Self.maximumJump
+    let difference = capturedAt.timeIntervalSince(expected)
+    let hasJumped = abs(difference) > Self.maximumJump
     if listeningSince != nil, hasJumped || inputFormat != buffer.format { try finish() }
     if listeningSince == nil {
       listeningSince = capturedAt
       samplesStart = capturedAt
       inputFormat = buffer.format
       resampler = try Resampler(inputFormat: buffer.format)
+    } else {
+      // The audio clock and the phone's clock drift apart slowly. Follow it, or after hours it would look like a jump.
+      samplesStart += difference * 0.05
     }
     samples += try resampler?.samples(from: buffer) ?? []
 

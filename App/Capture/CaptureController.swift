@@ -94,7 +94,8 @@ final class CaptureController {
   /// Whether recording should be running but is not, and only the foreground can fix it. A pause is respected.
   func needsForeground() async -> Bool {
     // During a call nothing can record, so coming to the front would only get in the way.
-    if case .recovering = phase { return !CXCallObserver().calls.contains { !$0.hasEnded } }
+    guard !CXCallObserver().calls.contains(where: { !$0.hasEnded }) else { return false }
+    if case .recovering = phase { return true }
     guard !phase.isWanted, !hasLaunched, let storage = openStorage() else { return false }
     return await storage.journal.isSessionOpen
   }

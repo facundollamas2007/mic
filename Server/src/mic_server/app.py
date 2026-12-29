@@ -4,14 +4,14 @@ import base64
 import binascii
 import time
 from collections import deque
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, field_validator
 
 from . import segments
 from .config import Settings
@@ -43,6 +43,16 @@ class MissingResponse(BaseModel):
 
 class StoredResponse(BaseModel):
     status: Literal["stored", "already_stored"]
+
+
+class SentUntilRequest(BaseModel):
+    moment: AwareDatetime
+
+    @field_validator("moment")
+    @classmethod
+    def not_in_the_future(cls, value: datetime) -> datetime:
+        # A phone with a wrong clock would close conversations that are still going on.
+        return min(value, datetime.now(UTC))
 
 
 class ConversationsResponse(BaseModel):
@@ -128,6 +138,10 @@ def create_app(settings: Settings, storage: Storage, library: Library) -> FastAP
         created = await run_in_threadpool(store)
         response.status_code = 201 if created else 200
         return StoredResponse(status="stored" if created else "already_stored")
+
+    @app.put("/v1/sent-until", status_code=204)
+    def sent_until(body: SentUntilRequest, device_id: Device) -> None:
+        storage.set_sent_until(device_id, body.moment.astimezone(UTC))
 
     paired = [Depends(device)]
 

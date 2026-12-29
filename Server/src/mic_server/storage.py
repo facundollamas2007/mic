@@ -158,6 +158,17 @@ class Storage:
         key = self._identity.reveal(protected, segment_id.bytes)
         return segments.parse((self._folder / path).read_bytes(), key)
 
+    def set_sent_until(self, device_id: UUID, moment: datetime) -> None:
+        """The phone has nothing left to send from before this moment."""
+        with self.database.connect() as db:
+            db.execute("UPDATE devices SET sent_until = ? WHERE id = ?", (moment.isoformat(), str(device_id)))
+
+    def sent_until(self) -> float:
+        """Unix time up to which the audio is known to be here. Zero if no phone has said so."""
+        with self.database.connect() as db:
+            [value] = db.execute("SELECT max(sent_until) FROM devices WHERE revoked_at IS NULL").fetchone()
+        return datetime.fromisoformat(value).timestamp() if value else 0.0
+
     def unprocessed(self) -> list[StoredSegment]:
         with self.database.connect() as db:
             rows = db.execute(

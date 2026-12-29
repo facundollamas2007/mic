@@ -146,6 +146,24 @@ def test_a_conversation_still_going_on_waits(service: Service) -> None:
     assert service.storage.unprocessed() == []
 
 
+def test_the_last_conversation_closes_when_the_phone_has_nothing_else(service: Service) -> None:
+    receive(service, [0])
+    models = Models({0: [("A", "buenas noches")]}, {})
+    processor = Processor(service.storage, service.library, models, models)
+    headers = service.pair()
+
+    def sent_until(minutes: int) -> int:
+        body = {"moment": (DAY + timedelta(minutes=minutes)).isoformat()}
+        return service.client.put("/v1/sent-until", json=body, headers=headers).status_code
+
+    assert processor.run() == 0
+    assert sent_until(3) == 204
+    assert processor.run() == 0, "three minutes of silence can still be the same conversation"
+    assert sent_until(8) == 204
+    assert processor.run() == 1
+    assert service.client.put("/v1/sent-until", json={"moment": DAY.isoformat()}).status_code == 401
+
+
 def test_a_failure_leaves_everything_to_be_repeated(service: Service) -> None:
     receive(service, range(10))
     models = Models({0: [("A", "uno")]}, {})
