@@ -1,0 +1,205 @@
+"""The whole path from received audio to the phone's screen, with invented models."""
+
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from conftest import Service
+
+from mic_server.attribution import Activity, SpokenWord
+from mic_server.errors import InvalidSegment
+from mic_server.processing import Clip, Processor, Recognition
+from mic_server.segments import Segment
+from mic_server.timeline import Interval
+
+DAY = datetime(2026, 12, 29, 12, tzinfo=UTC)
+MINE, HERS = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
+
+
+class Models:
+    """Speech is where `script` says. Each line is one word per second by one speaker."""
+
+    def __init__(
+        self, script: dict[int, list[tuple[str, str]]], voices: dict[str, tuple[float, ...]]
+    ) -> None:
+        self.script, self.voices = script, voices
+        self.clips = 0
+
+    def _minute(self, segment: Segment) -> int:
+        return round((segment.started_at - DAY).total_seconds() / 60)
+
+    def detect(self, segment: Segment) -> Sequence[Interval]:
+        lines = self.script.get(self._minute(segment), [])
+        return [Interval(1, 1 + len(lines))] if lines else []
+
+    def recognize(self, clip: Clip) -> Recognition:
+        self.clips += 1
+        words, activity = [], []
+        for offset, segment in clip.segments:
+            for index, (speaker, text) in enumerate(self.script.get(self._minute(segment), [])):
+                when = Interval(offset + 1 + index, offset + 2 + index)
+                words.append(SpokenWord(text, when))
+                activity.append(Activity(speaker, when))
+        heard = {item.speaker for item in activity}
+        return Recognition(
+            words, activity, {name: print_ for name, print_ in self.voices.items() if name in heard}
+        )
+
+
+def receive(service: Service, minutes: Sequence[int]) -> None:
+    service.pair()
+    device = UUID(service.storage.devices()[0][0])
+    for minute in minutes:
+        started = DAY + timedelta(minutes=minute)
+        segment = Segment(uuid4(), started, 16_000, 320, [b"x"] * 3000, True)
+        service.storage.add_segment(device, segment, str(minute).encode(), bytes(32))
+
+
+@pytest.fixture(autouse=True)
+def readable_segments(service: Service, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stored bytes here are not real audio, so reading returns only what the models need."""
+
+    def read(segment_id: UUID) -> Segment:
+        item = next(item for item in service.storage.unprocessed() if item.id == segment_id)
+        return Segment(segment_id, datetime.fromtimestamp(item.when.start, UTC), 16_000, 320, [], True)
+
+    monkeypatch.setattr(service.storage, "read_segment", read)
+
+
+def titles(service: Service, headers: dict[str, str]) -> list[dict[str, object]]:
+    query = {"since": DAY.isoformat(), "until": (DAY + timedelta(days=1)).isoformat()}
+    return service.client.get("/v1/conversations", params=query, headers=headers).json()["conversations"]
+
+
+def test_a_day_becomes_conversations(service: Service) -> None:
+    receive(service, [0, 1, 2, 3, *range(10, 13), *range(13, 20)])
+    models = Models(
+        {0: [("A", "hola"), ("B", "buenas")], 2: [("A", "chau")], 11: [("C", "che")]}, {"A": MINE, "B": HERS}
+    )
+    headers = service.pair()
+    processor = Processor(service.storage, service.library, models, models)
+    assert processor.run() == 2
+    found = titles(service, headers)
+    assert [item["preview"] for item in found] == ["che", "hola buenas chau"]
+    first = service.client.get(f"/v1/conversations/{found[1]['id']}", headers=headers).json()
+    assert [(turn["speaker"], turn["text"]) for turn in first["turns"]] == [
+        ("A", "hola"),
+        ("B", "buenas"),
+        ("A", "chau"),
+    ]
+    assert first["turns"][0]["start_ms"] == 0
+    assert first["started_at"] == "2026-12-29T12:00:01Z"
+    assert first["gaps"] == [], "a silent minute is not lost audio"
+    assert first["analysis"] is None
+    assert (processor.run(), models.clips, service.storage.unprocessed()) == (0, 2, [])
+
+
+def test_missing_audio_inside_a_conversation_is_shown(service: Service) -> None:
+    receive(service, [0, 1, 4, *range(5, 12)])
+    models = Models({1: [("A", "uno")], 4: [("A", "dos")]}, {})
+    Processor(service.storage, service.library, models, models).run()
+    headers = service.pair()
+    [item] = titles(service, headers)
+    assert item["has_gaps"]
+    detail = service.client.get(f"/v1/conversations/{item['id']}", headers=headers).json()
+    assert detail["gaps"] == [{"start_ms": 59_000, "end_ms": 179_000}]
+
+
+def test_a_damaged_file_is_shown_as_missing_audio(service: Service, monkeypatch: pytest.MonkeyPatch) -> None:
+    receive(service, range(10))
+    damaged, read = service.storage.unprocessed()[1].id, service.storage.read_segment
+
+    def fail_one(segment_id: UUID) -> Segment:
+        if segment_id == damaged:
+            raise InvalidSegment
+        return read(segment_id)
+
+    monkeypatch.setattr(service.storage, "read_segment", fail_one)
+    models = Models({0: [("A", "uno")], 1: [("A", "perdido")], 2: [("A", "dos")]}, {})
+    assert Processor(service.storage, service.library, models, models).run() == 1
+    [item] = titles(service, service.pair())
+    assert (item["preview"], item["has_gaps"]) == ("uno dos", True)
+    assert service.storage.unprocessed() == []
+
+
+def test_a_conversation_still_going_on_waits(service: Service) -> None:
+    receive(service, [0, 1, 2])
+    models = Models({0: [("A", "uno")], 2: [("A", "dos")]}, {})
+    processor = Processor(service.storage, service.library, models, models)
+    assert processor.run() == 0
+    assert len(service.storage.unprocessed()) == 3, "nothing is lost while it waits"
+    assert processor.run(finish=True) == 1
+    assert service.storage.unprocessed() == []
+
+
+def test_a_failure_leaves_everything_to_be_repeated(service: Service) -> None:
+    receive(service, range(10))
+    models = Models({0: [("A", "uno")]}, {})
+    processor = Processor(service.storage, service.library, models, models)
+    working, models.recognize = models.recognize, lambda _: 1 / 0  # type: ignore[method-assign]
+    with pytest.raises(ZeroDivisionError):
+        processor.run()
+    assert len(service.storage.unprocessed()) == 10
+    models.recognize = working  # type: ignore[method-assign]
+    assert processor.run() == 1
+
+
+def test_naming_a_voice_once_names_it_everywhere(service: Service) -> None:
+    receive(service, range(30))
+    models = Models(
+        {0: [("A", "hola"), ("B", "buenas")], 10: [("X", "otra"), ("Y", "vez")], 20: [("Z", "nadie")]},
+        {"A": MINE, "B": HERS, "X": (0.1, 0.9, 0.0), "Y": (0.95, 0.1, 0.0), "Z": (0.0, 0.0, 1.0)},
+    )
+    Processor(service.storage, service.library, models, models).run()
+    headers = service.pair()
+    third, second, first = titles(service, headers)
+
+    def name(item: dict[str, object], label: str, **body: object) -> int:
+        url = f"/v1/conversations/{item['id']}/speakers/{label}"
+        return service.client.put(url, json=body, headers=headers).status_code
+
+    assert name(first, "A", name="Yo", is_owner=True) == 200
+    assert name(first, "B", name="Ana") == 200
+    third, second, first = titles(service, headers)
+    assert [(s["label"], s["name"], s["is_owner"], s["is_confirmed"]) for s in second["speakers"]] == [
+        ("X", "Ana", False, False),
+        ("Y", "Yo", True, False),
+    ]
+    assert third["speakers"][0]["name"] is None
+    assert name(first, "B", name="Yo", is_owner=True) == 409, "the same person cannot be two voices"
+    assert name(first, "Q", name="Ana") == 404
+    # A correction wins over the guess and is respected afterwards.
+    assert name(second, "X", name="Eva") == 200
+    assert titles(service, headers)[1]["speakers"][0]["name"] == "Eva"
+
+
+def test_conversations_can_be_deleted_and_need_a_device(service: Service) -> None:
+    receive(service, range(10))
+    models = Models({0: [("A", "secreto")]}, {"A": MINE})
+    Processor(service.storage, service.library, models, models).run()
+    headers = service.pair()
+    [item] = titles(service, headers)
+    url = f"/v1/conversations/{item['id']}"
+    for method, address in [
+        ("GET", url),
+        ("DELETE", url),
+        ("PUT", f"{url}/speakers/A"),
+        ("GET", "/v1/conversations"),
+    ]:
+        assert service.client.request(method, address, json={"name": "x"}).status_code == 401
+    assert service.client.delete(url, headers=headers).status_code == 204
+    assert service.client.get(url, headers=headers).status_code == 404
+    assert titles(service, headers) == []
+
+
+def test_audio_is_deleted_only_after_processing(service: Service) -> None:
+    receive(service, range(10))
+    models = Models({0: [("A", "uno")]}, {})
+    later = DAY + timedelta(days=8)
+    assert service.storage.delete_audio(later) == 0
+    Processor(service.storage, service.library, models, models).run()
+    ids = [path.stem for path in service.folder.rglob("*.micseg")]
+    assert service.storage.delete_audio(later) == 10
+    assert list(service.folder.rglob("*.micseg")) == []
+    assert service.storage.missing([UUID(item) for item in ids]) == [], "the phone must not send it again"

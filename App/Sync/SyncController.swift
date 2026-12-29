@@ -51,6 +51,9 @@ final class SyncController {
     await refresh()
   }
 
+  /// For reading conversations, which needs neither charger nor WiFi rules: it only reaches the local network.
+  var client: ServerClient? { server.flatMap { try? ServerClient($0) } }
+
   // MARK: - Pairing
 
   func open(_ url: URL) {

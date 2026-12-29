@@ -4,17 +4,20 @@ import base64
 import binascii
 import time
 from collections import deque
+from datetime import UTC
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from . import segments
 from .config import Settings
+from .contract import Conversation, Summary
 from .errors import InvalidSegment, SegmentTooLarge, ServiceError, TooManyAttempts, Unauthorized
+from .library import Library
 from .storage import Storage
 
 PAIRING_ATTEMPTS_PER_MINUTE = 10
@@ -42,6 +45,15 @@ class StoredResponse(BaseModel):
     status: Literal["stored", "already_stored"]
 
 
+class ConversationsResponse(BaseModel):
+    conversations: list[Summary]
+
+
+class NameRequest(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    is_owner: bool = False
+
+
 class AttemptLimit:
     def __init__(self, per_minute: int) -> None:
         self._limit = per_minute
@@ -56,7 +68,7 @@ class AttemptLimit:
         self._recent.append(now)
 
 
-def create_app(settings: Settings, storage: Storage) -> FastAPI:
+def create_app(settings: Settings, storage: Storage, library: Library) -> FastAPI:
     app = FastAPI(title="Mic", docs_url=None, redoc_url=None, openapi_url=None)
     pairing_limit = AttemptLimit(PAIRING_ATTEMPTS_PER_MINUTE)
 
@@ -116,5 +128,25 @@ def create_app(settings: Settings, storage: Storage) -> FastAPI:
         created = await run_in_threadpool(store)
         response.status_code = 201 if created else 200
         return StoredResponse(status="stored" if created else "already_stored")
+
+    paired = [Depends(device)]
+
+    @app.get("/v1/conversations", dependencies=paired)
+    def conversations(since: AwareDatetime, until: AwareDatetime) -> ConversationsResponse:
+        found = library.summaries(since.astimezone(UTC), until.astimezone(UTC))
+        return ConversationsResponse(conversations=found)
+
+    @app.get("/v1/conversations/{conversation_id}", dependencies=paired)
+    def conversation(conversation_id: UUID) -> Conversation:
+        return library.conversation(conversation_id)
+
+    @app.delete("/v1/conversations/{conversation_id}", dependencies=paired, status_code=204)
+    def delete_conversation(conversation_id: UUID) -> None:
+        library.delete(conversation_id)
+
+    @app.put("/v1/conversations/{conversation_id}/speakers/{label}", dependencies=paired)
+    def name_speaker(conversation_id: UUID, label: str, body: NameRequest) -> Conversation:
+        library.name_speaker(conversation_id, label, body.name, body.is_owner)
+        return library.conversation(conversation_id)
 
     return app

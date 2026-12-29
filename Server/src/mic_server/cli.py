@@ -10,7 +10,9 @@ import uvicorn
 
 from .app import create_app
 from .config import Settings
+from .database import Database
 from .identity import Identity
+from .library import Library
 from .storage import Storage
 
 
@@ -30,12 +32,13 @@ def main() -> None:
 
     settings = Settings()
     identity = Identity(settings.data_dir / "identity", settings.public_host)
-    storage = Storage(settings.data_dir, identity, settings.min_free_bytes)
+    database = Database(settings.data_dir / "mic.sqlite3")
+    storage = Storage(settings.data_dir, database, identity, settings.min_free_bytes)
 
     match arguments.command:
         case "serve":
             uvicorn.run(
-                create_app(settings, storage),
+                create_app(settings, storage, Library(database, identity)),
                 host=settings.bind_host,
                 port=settings.port,
                 ssl_certfile=str(identity.certificate_path),

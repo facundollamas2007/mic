@@ -19,6 +19,25 @@ struct EndToEndTests {
     return (try SegmentStore(directory: folder, wrapper: MasterKeyWrapper(master: .init(size: .bits256))), folder)
   }
 
+  /// The conversation is seeded by the script.
+  private func readsNamesAndDeletesAConversation(with client: ServerClient) async throws {
+    let day = Date(timeIntervalSince1970: 1_798_545_601.25)
+    #expect(try await client.conversations(from: day + 60, to: day + 120).isEmpty)
+    let summary = try #require(try await client.conversations(from: day - 60, to: day + 60).first)
+    #expect(summary.preview == "hola buenas")
+    #expect(abs(summary.startedAt.timeIntervalSince(day)) < 0.001)
+    let found = try await client.conversation(summary.id)
+    #expect(found.turns.map(\.text) == ["hola", "buenas"])
+    #expect(found.analysis == nil)
+    let named = try await client.name(found.speakers[1], in: found.id, as: "Ana María", isOwner: false)
+    #expect(named.speakers.map(\.name) == [nil, "Ana María"])
+    await #expect(throws: SyncError.rejected(status: 409)) {
+      try await client.name(found.speakers[0], in: found.id, as: "Ana María", isOwner: false)
+    }
+    try await client.delete(found.id)
+    await #expect(throws: SyncError.rejected(status: 404)) { try await client.conversation(found.id) }
+  }
+
   @Test func refusesAnotherCertificateThenPairsAndUploads() async throws {
     let good = try link()
     let impostor = try link(pin: String(repeating: "0", count: 64))
@@ -26,6 +45,8 @@ struct EndToEndTests {
 
     let server = try await ServerClient.pair(good, deviceName: "iPhone")
     await #expect(throws: SyncError.pairingRejected) { try await ServerClient.pair(good, deviceName: "iPhone") }
+
+    try await readsNamesAndDeletesAConversation(with: ServerClient(server))
 
     let (store, folder) = try phone()
     defer { try? FileManager.default.removeItem(at: folder) }

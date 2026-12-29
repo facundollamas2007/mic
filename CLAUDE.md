@@ -9,11 +9,14 @@ User-facing text is in Spanish, formal register. Code, comments and docs are in 
 
 1. **Recorder pilot (current).** Records continuously and measures what is lost and what it costs in battery.
    Builds and installs; the three-day test on a real phone has not started.
-2. Voice detection (FluidAudio with Silero, on the CPU). First only marks what it would discard.
+2. Voice detection. Moved from the phone to the PC: filtering on the phone saves about 100 MB a day, costs battery, and
+   what it discards by mistake is lost for good.
 3. Pairing with a PC at home and upload while charging. **Written and tested end to end on one Mac** with invented
    audio; not deployed to the PC, and never tried with the phone.
-4. Transcription and speaker separation on the PC, with local models.
-5. Conversations in the app. Summaries stay **unconnected to any AI**: only the data contract exists.
+4. Processing on the PC. The logic is written and tested with invented models (`Server/src/mic_server/processing.py`).
+   **Missing: the real `SpeechDetector` and `Recognizer`**, which need the GPU, and a job that runs them.
+5. Conversations in the app. Screens written and seen on a Mac with invented data. Summaries stay **unconnected to
+   any AI**: only the contract (`contract.py`, `Conversations.swift`) and an empty section exist.
 
 ## Commands
 
@@ -44,6 +47,9 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 | HTTPS to the PC, certificate pinning | `SyncCore/ServerClient.swift` |
 | What is left to send, and sending it | `SyncCore/Uploader.swift` |
 | When to send | `App/Sync/SyncController.swift` |
+| Conversations: contract, requests and copy on the phone | `SyncCore/Conversations.swift` |
+| Conversations: loading, naming, deleting | `App/Conversations/ConversationsController.swift` |
+| Server: splitting the day, who said what, matching voices | `timeline.py`, `attribution.py`, `people.py` |
 | Server: API, format, storage, secrets, settings, errors | `Server/src/mic_server/*.py`, one module each |
 | Audio session and microphone | `App/Capture/MicrophoneEngine.swift` |
 | Running the recorder | `App/Capture/CaptureController.swift` |

@@ -15,6 +15,6 @@ swiftc "${FLAGS[@]}" -emit-module -parse-as-library -module-name SyncCore -I "$O
 # The @State macro plugin ships only with Xcode, so check a copy that uses the equivalent property wrapper.
 cp -R App "$OUT/App"
 print 'import SwiftUI\ntypealias StateWrapper = SwiftUI.State' > "$OUT/App/StateWrapper.swift"
-sed -i '' 's/@State /@StateWrapper /' "$OUT"/App/UI/*.swift
+sed -i '' 's/@State /@StateWrapper /' "$OUT"/App/**/*.swift
 swiftc "${FLAGS[@]}" -typecheck -parse-as-library -module-name Mic -I "$OUT" "$OUT"/App/**/*.swift
 echo "Type check passed"

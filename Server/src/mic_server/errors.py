@@ -11,6 +11,16 @@ class Unauthorized(ServiceError):
     message = "El dispositivo no está autorizado."
 
 
+class NotFound(ServiceError):
+    status = 404
+    message = "La conversación no existe o fue eliminada."
+
+
+class NameTaken(ServiceError):
+    status = 409
+    message = "Ese nombre ya corresponde a otra persona."
+
+
 class PairingRejected(ServiceError):
     status = 403
     message = "El código de vinculación no es válido o venció."

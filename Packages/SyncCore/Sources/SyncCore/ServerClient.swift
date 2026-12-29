@@ -41,18 +41,14 @@ public final class ServerClient: Sendable {
       }
     }
     struct Answer: Decodable {
-      let deviceID: UUID
+      let deviceId: UUID
       let token: String
-      enum CodingKeys: String, CodingKey {
-        case deviceID = "device_id"
-        case token
-      }
     }
     let client = try ServerClient(host: link.host, port: link.port, pin: link.pin, token: nil)
     do {
       let answer: Answer = try await client.post("v1/pair", Body(code: link.code, deviceName: deviceName))
       return HomeServer(
-        host: link.host, port: link.port, pin: link.pin, deviceID: answer.deviceID, token: answer.token)
+        host: link.host, port: link.port, pin: link.pin, deviceID: answer.deviceId, token: answer.token)
     } catch SyncError.rejected(status: 403) { throw SyncError.pairingRejected }
   }
 
@@ -77,13 +73,29 @@ public final class ServerClient: Sendable {
   }
 
   private func post<Answer: Decodable>(_ path: String, _ body: some Encodable) async throws -> Answer {
-    var request = URLRequest(url: base.appending(path: path))
-    request.httpMethod = "POST"
-    request.httpBody = try JSONEncoder().encode(body)
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    let data = try await send(request)
-    guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { throw SyncError.invalidResponse }
+    try await call("POST", path, body: try JSONEncoder().encode(body))
+  }
+
+  func call<Answer: Decodable>(
+    _ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil
+  ) async throws -> Answer {
+    let data = try await perform(method, path, query: query, body: body)
+    guard let answer = try? ContractCoding.decoder.decode(Answer.self, from: data) else {
+      throw SyncError.invalidResponse
+    }
     return answer
+  }
+
+  @discardableResult
+  func perform(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
+    let url = base.appending(path: path)
+    var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query))
+    request.httpMethod = method
+    if let body {
+      request.httpBody = body
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
+    return try await send(request)
   }
 
   private func send(_ request: URLRequest, file: URL? = nil) async throws -> Data {

@@ -5,13 +5,15 @@ struct MicApp: App {
   @Environment(\.scenePhase) private var scenePhase
   private let controller = CaptureController.shared
   private let sync = SyncController.shared
+  @State private var library = ConversationsController(sync: .shared)
 
   var body: some Scene {
     WindowGroup {
-      StatusView()
+      RootView()
         .modifier(PairingConfirmation())
         .environment(controller)
         .environment(sync)
+        .environment(library)
         .onOpenURL { sync.open($0) }
         .task {
           // A decrypted copy can survive if the app was closed with the share sheet open.

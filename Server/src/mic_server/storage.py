@@ -1,4 +1,4 @@
-"""Database and files. The only module that touches either."""
+"""Paired devices and received recordings, with their files."""
 
 import hashlib
 import hmac
@@ -6,31 +6,24 @@ import os
 import secrets
 import shutil
 import sqlite3
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from . import segments
+from .database import Database
 from .errors import PairingRejected, SegmentConflict, StorageFull, Unauthorized
 from .identity import Identity
+from .timeline import Interval
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS pairings (
-  code_hash BLOB PRIMARY KEY, expires_at TEXT NOT NULL
-) STRICT;
-CREATE TABLE IF NOT EXISTS devices (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash BLOB NOT NULL UNIQUE,
-  created_at TEXT NOT NULL, revoked_at TEXT
-) STRICT;
-CREATE TABLE IF NOT EXISTS segments (
-  id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id), started_at TEXT NOT NULL,
-  seconds REAL NOT NULL, is_complete INTEGER NOT NULL, bytes INTEGER NOT NULL, sha256 BLOB NOT NULL,
-  protected_key BLOB NOT NULL, path TEXT NOT NULL, received_at TEXT NOT NULL, processed_at TEXT
-) STRICT;
-CREATE INDEX IF NOT EXISTS segments_by_start ON segments(device_id, started_at);
-"""
+
+@dataclass(frozen=True, slots=True)
+class StoredSegment:
+    id: UUID
+    # Unix time, in seconds.
+    when: Interval
 
 
 def _hash(secret: str) -> bytes:
@@ -39,28 +32,11 @@ def _hash(secret: str) -> bytes:
 
 
 class Storage:
-    def __init__(self, folder: Path, identity: Identity, min_free_bytes: int = 0) -> None:
+    def __init__(self, folder: Path, database: Database, identity: Identity, min_free_bytes: int = 0) -> None:
         self._folder = folder
         self._identity = identity
         self._min_free_bytes = min_free_bytes
-        self._database = folder / "mic.sqlite3"
-        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with self._connect() as db:
-            db.executescript(SCHEMA)
-        self._database.chmod(0o600)
-
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self._database, timeout=10)
-        try:
-            db.execute("PRAGMA journal_mode = WAL")
-            db.execute("PRAGMA foreign_keys = ON")
-            # A confirmed recording may be deleted from the phone, so its row must survive a power cut.
-            db.execute("PRAGMA synchronous = FULL")
-            with db:
-                yield db
-        finally:
-            db.close()
+        self.database = database
 
     # Pairing and devices
 
@@ -68,7 +44,7 @@ class Storage:
         """Returns a single-use code. A new one cancels the previous."""
         code = secrets.token_urlsafe(32)
         expires_at = datetime.now(UTC) + timedelta(minutes=minutes)
-        with self._connect() as db:
+        with self.database.connect() as db:
             db.execute("DELETE FROM pairings")
             db.execute("INSERT INTO pairings VALUES (?, ?)", (_hash(code), expires_at.isoformat()))
         return code
@@ -76,7 +52,7 @@ class Storage:
     def pair(self, code: str, name: str) -> tuple[UUID, str]:
         now = datetime.now(UTC)
         device_id, token = uuid4(), secrets.token_urlsafe(32)
-        with self._connect() as db:
+        with self.database.connect() as db:
             # Deleting and checking in one statement keeps two phones from using the same code.
             row = db.execute(
                 "DELETE FROM pairings WHERE code_hash = ? RETURNING expires_at", (_hash(code),)
@@ -90,7 +66,7 @@ class Storage:
         raise PairingRejected
 
     def authenticate(self, token: str) -> UUID:
-        with self._connect() as db:
+        with self.database.connect() as db:
             row = db.execute(
                 "SELECT id FROM devices WHERE token_hash = ? AND revoked_at IS NULL", (_hash(token),)
             ).fetchone()
@@ -99,13 +75,13 @@ class Storage:
         return UUID(row[0])
 
     def devices(self) -> list[tuple[str, str, str, str | None]]:
-        with self._connect() as db:
+        with self.database.connect() as db:
             return db.execute(
                 "SELECT id, name, created_at, revoked_at FROM devices ORDER BY created_at"
             ).fetchall()
 
     def revoke(self, device_id: UUID) -> bool:
-        with self._connect() as db:
+        with self.database.connect() as db:
             changed = db.execute(
                 "UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
                 (datetime.now(UTC).isoformat(), str(device_id)),
@@ -117,7 +93,7 @@ class Storage:
     def missing(self, wanted: Iterable[UUID]) -> list[UUID]:
         """The ones not stored whole. Not limited to one device: a phone paired again keeps its recordings."""
         ids = list(dict.fromkeys(wanted))
-        with self._connect() as db:
+        with self.database.connect() as db:
             known = {
                 row[0]
                 for segment_id in ids
@@ -130,7 +106,7 @@ class Storage:
     def add_segment(self, device_id: UUID, segment: segments.Segment, data: bytes, key: bytes) -> bool:
         """Stores a verified segment. Returns False if there was nothing new in it."""
         digest = hashlib.sha256(data).digest()
-        with self._connect() as db:
+        with self.database.connect() as db:
             row = db.execute(
                 "SELECT sha256, seconds, protected_key FROM segments WHERE id = ?", (str(segment.id),)
             ).fetchone()
@@ -148,7 +124,7 @@ class Storage:
 
         relative = Path("segments") / f"{segment.started_at:%Y-%m-%d}" / f"{segment.id}.micseg"
         self._write(self._folder / relative, data)
-        with self._connect() as db:
+        with self.database.connect() as db:
             db.execute(
                 "INSERT INTO segments (id, device_id, started_at, seconds, is_complete, bytes, sha256,"
                 " protected_key, path, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -171,12 +147,47 @@ class Storage:
         return True
 
     def read_segment(self, segment_id: UUID) -> segments.Segment:
-        with self._connect() as db:
+        with self.database.connect() as db:
             path, protected = db.execute(
                 "SELECT path, protected_key FROM segments WHERE id = ?", (str(segment_id),)
             ).fetchone()
         key = self._identity.reveal(protected, segment_id.bytes)
         return segments.parse((self._folder / path).read_bytes(), key)
+
+    def unprocessed(self) -> list[StoredSegment]:
+        with self.database.connect() as db:
+            rows = db.execute(
+                "SELECT id, started_at, seconds FROM segments WHERE processed_at IS NULL"
+                " AND audio_deleted_at IS NULL ORDER BY started_at"
+            ).fetchall()
+        result: list[StoredSegment] = []
+        for segment_id, started_at, seconds in rows:
+            start = datetime.fromisoformat(started_at).timestamp()
+            result.append(StoredSegment(UUID(segment_id), Interval(start, start + seconds)))
+        return result
+
+    @staticmethod
+    def mark_processed(db: sqlite3.Connection, ids: Iterable[UUID]) -> None:
+        now = datetime.now(UTC).isoformat()
+        db.executemany(
+            "UPDATE segments SET processed_at = ? WHERE id = ?", [(now, str(item)) for item in ids]
+        )
+
+    def delete_audio(self, before: datetime) -> int:
+        """Removes old audio that was already processed. The row stays, so the phone never sends it again."""
+        with self.database.connect() as db:
+            rows = db.execute(
+                "SELECT id, path FROM segments WHERE processed_at IS NOT NULL AND audio_deleted_at IS NULL"
+                " AND started_at < ?",
+                (before.isoformat(),),
+            ).fetchall()
+            for segment_id, path in rows:
+                (self._folder / path).unlink(missing_ok=True)
+                db.execute(
+                    "UPDATE segments SET audio_deleted_at = ?, protected_key = x'' WHERE id = ?",
+                    (datetime.now(UTC).isoformat(), segment_id),
+                )
+        return len(rows)
 
     @staticmethod
     def _write(path: Path, data: bytes) -> None:

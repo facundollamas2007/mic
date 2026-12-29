@@ -8,7 +8,9 @@ from fastapi.testclient import TestClient
 
 from mic_server.app import create_app
 from mic_server.config import Settings
+from mic_server.database import Database
 from mic_server.identity import Identity
+from mic_server.library import Library
 from mic_server.storage import Storage
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -32,6 +34,7 @@ class Tone:
 class Service:
     client: TestClient
     storage: Storage
+    library: Library
     folder: Path
 
     def pair(self) -> dict[str, str]:
@@ -52,5 +55,6 @@ def tone() -> Tone:
 def service(tmp_path: Path) -> Service:
     folder = tmp_path / "data"
     settings = Settings(data_dir=folder, max_segment_bytes=100_000)
-    storage = Storage(folder, Identity(folder / "identity", "127.0.0.1"))
-    return Service(TestClient(create_app(settings, storage)), storage, folder)
+    identity, database = Identity(folder / "identity", "127.0.0.1"), Database(folder / "mic.sqlite3")
+    storage, library = Storage(folder, database, identity), Library(database, identity)
+    return Service(TestClient(create_app(settings, storage, library)), storage, library, folder)
