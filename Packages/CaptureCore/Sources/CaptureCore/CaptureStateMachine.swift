@@ -39,6 +39,9 @@ public enum CaptureEvent: Equatable, Sendable {
 
 public enum CaptureEffect: Equatable, Sendable {
   case startEngine
+  /// The system reconfigured the audio. The session is still ours, so it must not be released: in the background
+  /// iOS may refuse to give it back.
+  case restartEngine
   case stopEngine
   case scheduleRetry(seconds: Double)
   case cancelRetry
@@ -119,7 +122,7 @@ public struct CaptureStateMachine: Sendable {
     case .configurationChanged:
       guard phase.isWanted, engineRunning else { return [] }
       engineRunning = false
-      return [.stopEngine, .startEngine]
+      return [.restartEngine]
     }
   }
 

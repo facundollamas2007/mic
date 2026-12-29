@@ -66,7 +66,7 @@ public struct CaptureReport: Equatable, Sendable {
       case .gapClosed:
         if let gap = openGap { addGap(gap, until: entry.date, ongoing: false) }
         openGap = nil
-      case .heartbeat, .routeChanged, .alertShown:
+      case .heartbeat, .routeChanged, .alertShown, .system:
         break
       }
       guard range.contains(entry.date) else { continue }

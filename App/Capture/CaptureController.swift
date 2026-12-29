@@ -27,6 +27,7 @@ final class CaptureController {
   @ObservationIgnored private let notices = CaptureNotices()
   @ObservationIgnored private var storage: Storage?
   @ObservationIgnored private var hasLaunched = false
+  @ObservationIgnored private var extraTime = UIBackgroundTaskIdentifier.invalid
   @ObservationIgnored private var lastPower = ProcessPower.current()
   @ObservationIgnored private var consumer: Task<Void, Never>?
   @ObservationIgnored private var journalWrites: Task<Void, Never>?
@@ -119,6 +120,16 @@ final class CaptureController {
   /// What the microphone hears right now. Read only while someone is looking, so it costs nothing otherwise.
   func liveListening() async -> LiveListening { await storage?.pipeline.live ?? LiveListening() }
 
+  /// Goes through every way of opening the microphone, a minute each, without stopping the recording. The journal
+  /// notes when each one starts, to match them with a power trace taken meanwhile from Xcode.
+  func comparePower(_ setups: [AudioSetup]) async {
+    for setup in setups + [.reference] {
+      microphone.setup = setup
+      send(.configurationChanged)
+      try? await Task.sleep(for: .seconds(60))
+    }
+  }
+
   func becameActive() async {
     send(.becameActive)
     await deleteExpired()
@@ -143,7 +154,8 @@ final class CaptureController {
 
   private func perform(_ effect: CaptureEffect) {
     switch effect {
-    case .startEngine: startEngine()
+    case .startEngine: startEngine { try $0.start() }
+    case .restartEngine: startEngine { try $0.restart() }
     case .stopEngine: phase.isWanted ? microphone.stop() : microphone.release()
     case .scheduleRetry(let seconds):
       retry?.cancel()
@@ -155,8 +167,11 @@ final class CaptureController {
     case .cancelRetry: retry?.cancel()
     case .openGap(let reason):
       record(JournalEntry(date: .now, kind: .gapOpened, reason: reason))
+      askForTime()
       if reason == .interruption { armSilenceNotice(after: CaptureNotices.interruptionDelay) }
-    case .closeGap: record(JournalEntry(date: .now, kind: .gapClosed))
+    case .closeGap:
+      record(JournalEntry(date: .now, kind: .gapClosed))
+      giveBackTime()
     case .alert(let reason):
       record(JournalEntry(date: .now, kind: .alertShown, reason: reason))
       Task { await notices.showAlert(reason.explanation) }
@@ -169,11 +184,12 @@ final class CaptureController {
     }
   }
 
-  private func startEngine() {
+  private func startEngine(_ open: (MicrophoneEngine) throws -> AsyncStream<CapturedBuffer>) {
     guard let pipeline = storage?.pipeline else { return send(.engineFailed) }
     let buffers: AsyncStream<CapturedBuffer>
-    do { buffers = try microphone.start() } catch {
-      log.error("Engine did not start: \((error as NSError).code)")
+    do { buffers = try open(microphone) } catch {
+      let failure = error as NSError
+      note("start failed: \(failure.domain) \(failure.code)")
       return send(.engineFailed)
     }
     let previous = consumer
@@ -191,6 +207,26 @@ final class CaptureController {
     }
     record(JournalEntry(date: .now, kind: .routeChanged, detail: microphone.routeDescription))
     send(.engineStarted)
+  }
+
+  /// Without audio running, iOS suspends the app within seconds and no retry would ever happen.
+  private func askForTime() {
+    guard extraTime == .invalid else { return }
+    extraTime = UIApplication.shared.beginBackgroundTask(withName: "Resume recording") { [weak self] in
+      self?.note("iOS ran out of patience")
+      self?.giveBackTime()
+    }
+  }
+
+  private func giveBackTime() {
+    guard extraTime != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(extraTime)
+    extraTime = .invalid
+  }
+
+  private func note(_ text: String) {
+    let isInFront = UIApplication.shared.applicationState == .active
+    record(JournalEntry(date: .now, kind: .system, detail: "\(text) (\(isInFront ? "front" : "background"))"))
   }
 
   private func apply(_ verdict: SignalMonitor.Verdict) {
@@ -311,10 +347,14 @@ final class CaptureController {
     let session = AVAudioSession.sharedInstance()
     sessionObservers = [
       NotificationCenter.default.addObserver(of: session, for: .didBecomeInactive) { [weak self] message in
-        if case .systemInterruption = message.deactivationResult { self?.send(.interruptionBegan) }
+        guard case .systemInterruption(let context) = message.deactivationResult else { return }
+        self?.note("interrupted, reason \(context.reason.rawValue)")
+        self?.send(.interruptionBegan)
       },
       NotificationCenter.default.addObserver(of: session, for: .resumptionRecommendation) { [weak self] message in
-        if message.recommendation == .shouldResume { self?.send(.interruptionEnded) }
+        // The advice is about playing music. Recording must always come back, whatever it says.
+        self?.note("may resume, advice \(message.recommendation.rawValue)")
+        self?.send(.interruptionEnded)
       },
     ]
     observe(AVAudioSession.mediaServicesWereResetNotification) { _ in .mediaServicesReset }
@@ -324,7 +364,10 @@ final class CaptureController {
   private func observe(_ name: Notification.Name, event: @escaping @Sendable (Notification) -> CaptureEvent) {
     NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
       let event = event(note)
-      MainActor.assumeIsolated { self?.send(event) }
+      MainActor.assumeIsolated {
+        self?.note(name.rawValue)
+        self?.send(event)
+      }
     }
   }
 }

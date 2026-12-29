@@ -74,7 +74,7 @@ import Testing
 
   @Test func routeChangeRestartsWithoutReportingLoss() {
     var machine = recording()
-    #expect(machine.handle(.configurationChanged) == [.stopEngine, .startEngine])
+    #expect(machine.handle(.configurationChanged) == [.restartEngine])
     #expect(machine.phase == .recording)
     _ = machine.handle(.engineStarted)
     #expect(machine.handle(.inputLost(.stalledInput)) == [.openGap(.stalledInput), .stopEngine, .startEngine])

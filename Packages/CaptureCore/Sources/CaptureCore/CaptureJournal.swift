@@ -8,6 +8,8 @@ public struct JournalEntry: Codable, Equatable, Sendable {
     case heartbeat
     case routeChanged
     case alertShown
+    /// Something iOS said or refused, with its exact code, to find out later why a recording stopped.
+    case system
   }
 
   public var date: Date

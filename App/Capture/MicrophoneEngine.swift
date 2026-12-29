@@ -8,7 +8,10 @@ struct CapturedBuffer: Sendable {
 /// The only place that touches the audio session and the microphone.
 @MainActor
 final class MicrophoneEngine {
+  var setup = AudioSetup.reference
+
   private var engine: AVAudioEngine?
+  private var captureSession: CaptureSessionSource?
   private var continuation: AsyncStream<CapturedBuffer>.Continuation?
 
   /// Long buffers mean fewer wake-ups, which matters when recording all day.
@@ -16,16 +19,24 @@ final class MicrophoneEngine {
 
   func start() throws -> AsyncStream<CapturedBuffer> {
     stop()
+    if setup == .captureSession { return try startCaptureSession() }
     try configureSession()
+    return try run(AVAudioEngine())
+  }
 
-    let engine = AVAudioEngine()
+  /// After the system reconfigures the audio. Keeps the session, and only opens a new one if that is not enough.
+  func restart() throws -> AsyncStream<CapturedBuffer> {
+    guard let engine, setup != .captureSession else { return try start() }
+    stop()
+    do { return try run(engine) } catch { return try start() }
+  }
+
+  private func run(_ engine: AVAudioEngine) throws -> AsyncStream<CapturedBuffer> {
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0 else { throw MicrophoneError.unavailable }
 
-    // Two minutes of slack: far more than a slow disk needs, and bounded if storage stops responding.
-    let (stream, continuation) = AsyncStream.makeStream(
-      of: CapturedBuffer.self, bufferingPolicy: .bufferingNewest(Int(120 / Self.bufferSeconds)))
+    let (stream, continuation) = Self.makeStream()
     try input.installAudioTap(
       onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate * Self.bufferSeconds), format: format
     ) { buffer, time in
@@ -42,6 +53,20 @@ final class MicrophoneEngine {
     return stream
   }
 
+  private func startCaptureSession() throws -> AsyncStream<CapturedBuffer> {
+    let (stream, continuation) = Self.makeStream()
+    let source = try CaptureSessionSource { continuation.yield(CapturedBuffer(audio: $0, capturedAt: $1)) }
+    try source.start()
+    captureSession = source
+    self.continuation = continuation
+    return stream
+  }
+
+  /// Bounded at two minutes or more: far more slack than a slow disk needs, and safe if storage stops responding.
+  private static func makeStream() -> (AsyncStream<CapturedBuffer>, AsyncStream<CapturedBuffer>.Continuation) {
+    AsyncStream.makeStream(of: CapturedBuffer.self, bufferingPolicy: .bufferingNewest(6000))
+  }
+
   /// When the buffer was captured, not when it was delivered: iOS can deliver several late and together.
   private nonisolated static func date(of time: AVAudioTime, _ buffer: AVReadOnlyAudioPCMBuffer) -> Date {
     guard time.isHostTimeValid else {
@@ -55,6 +80,8 @@ final class MicrophoneEngine {
     engine?.inputNode.removeTap(onBus: 0)
     engine?.stop()
     engine = nil
+    captureSession?.stop()
+    captureSession = nil
     continuation?.finish()
     continuation = nil
   }
@@ -68,7 +95,12 @@ final class MicrophoneEngine {
   var routeDescription: String {
     let session = AVAudioSession.sharedInstance()
     let inputs = session.currentRoute.inputs.map(\.portType.rawValue).joined(separator: ",")
-    return "\(inputs) \((session.ioBufferDuration * 1000).rounded()) ms"
+    let source = session.currentRoute.inputs.first?.selectedDataSource
+    return [
+      setup.rawValue, inputs, "\(Int(session.sampleRate)) Hz", "\((session.ioBufferDuration * 1000).rounded()) ms",
+      "\(session.inputNumberOfChannels) ch", session.mode.rawValue, source?.dataSourceName ?? "",
+      source?.selectedPolarPattern?.rawValue ?? "",
+    ].joined(separator: " | ")
   }
 
   private func configureSession() throws {
@@ -76,14 +108,17 @@ final class MicrophoneEngine {
     // Recording lasts all day, so it must not take over the phone: music keeps playing, through the
     // speaker or Bluetooth headphones, and vibration and system sounds keep working.
     try session.setCategory(
-      .playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+      .playAndRecord, mode: setup.mode, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
     try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
     try session.setPrefersNoInterruptionsFromSystemAlerts(true)
+    try session.setPreferredSampleRate(setup.sampleRate)
+    try session.setPreferredIOBufferDuration(setup.bufferDuration)
     try session.setActive(true)
     // Headset microphones only hear their owner; the built-in one hears the conversation.
     if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
       try session.setPreferredInput(builtIn)
     }
+    if setup.isMono { try session.setPreferredInputNumberOfChannels(1) }
   }
 }
 
