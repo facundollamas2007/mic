@@ -13,11 +13,6 @@ final class MicrophoneEngine {
 
   /// Long buffers mean fewer wake-ups, which matters when recording all day.
   private static let bufferSeconds = 0.4
-  /// `-hardwareSeconds 0.02` at launch changes it, to compare consumption without installing another version.
-  private static let hardwareSeconds: Double = {
-    let requested = UserDefaults.standard.double(forKey: "hardwareSeconds")
-    return requested > 0 ? requested : 0.1
-  }()
 
   func start() throws -> AsyncStream<CapturedBuffer> {
     stop()
@@ -84,9 +79,6 @@ final class MicrophoneEngine {
       .playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
     try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
     try session.setPrefersNoInterruptionsFromSystemAlerts(true)
-    // By default iOS hands over audio about every 20 ms, waking the processor fifty times a second. Nothing here
-    // is in a hurry. iOS takes this as a wish and rounds it.
-    try session.setPreferredIOBufferDuration(Self.hardwareSeconds)
     try session.setActive(true)
     // Headset microphones only hear their owner; the built-in one hears the conversation.
     if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
