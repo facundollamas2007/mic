@@ -4,19 +4,29 @@ import SwiftUI
 struct MicApp: App {
   @Environment(\.scenePhase) private var scenePhase
   private let controller = CaptureController.shared
+  private let sync = SyncController.shared
 
   var body: some Scene {
     WindowGroup {
       StatusView()
+        .modifier(PairingConfirmation())
         .environment(controller)
+        .environment(sync)
+        .onOpenURL { sync.open($0) }
         .task {
           // A decrypted copy can survive if the app was closed with the share sheet open.
           ExportedAudio.deleteAll()
           await controller.launch()
+          await sync.launch(store: controller.store)
         }
     }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active { Task { await controller.becameActive() } }
+      guard phase == .active else { return }
+      Task {
+        await controller.becameActive()
+        await sync.launch(store: controller.store)
+        await sync.refresh()
+      }
     }
   }
 }

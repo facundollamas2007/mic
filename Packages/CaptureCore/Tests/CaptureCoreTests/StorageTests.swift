@@ -87,6 +87,45 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
     #expect(packets.filter { $0.count > 16 }.allSatisfy { raw.range(of: $0) == nil })
   }
 
+  /// Regenerates the file the server's tests read, so both sides are checked against the same bytes:
+  /// `WRITE_FIXTURE=<folder> swift test --filter writesTheFixtureForTheServer`.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["WRITE_FIXTURE"] != nil))
+  func writesTheFixtureForTheServer() async throws {
+    let store = try makeStore()
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    let pipeline = CapturePipeline(store: store, now: 0)
+    for step in 0..<3 {
+      _ = try await pipeline.consume(
+        try buffer(rate: 48_000, from: Double(step), seconds: 1),
+        capturedAt: Date(timeIntervalSince1970: 1_800_000_000) + Double(step), now: Double(step))
+    }
+    try await pipeline.finish()
+    let segment = try #require(try store.segments().first)
+    let folder = URL(filePath: try #require(ProcessInfo.processInfo.environment["WRITE_FIXTURE"]))
+    try Data(contentsOf: segment.url).write(to: folder.appending(path: "tone.micseg"))
+    let facts: [String: String] = [
+      "id": segment.id.uuidString, "key": try store.transferKey(of: segment).base64EncodedString(),
+      "packets": String(try store.read(segment).packets.count),
+    ]
+    try JSONSerialization.data(withJSONObject: facts, options: [.sortedKeys, .prettyPrinted])
+      .write(to: folder.appending(path: "tone.json"))
+  }
+
+  @Test func transferKeyOpensOnlyItsSegment() throws {
+    let store = try makeStore()
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    for age in [150.0, 30] {
+      let writer = try SegmentWriter(directory: store.directory, startedAt: .now - age, wrapper: store.wrapper)
+      try writer.close(with: [Data(repeating: 1, count: 40)])
+    }
+    let segments = try store.segments()
+    let keys = try segments.map { try store.transferKey(of: $0) }
+    #expect(keys.allSatisfy { $0.count == 32 })
+    #expect(Set(keys).count == 2)
+    #expect(try store.finishedSegments() == [segments[0]], "a segment that may still be open is never sent")
+    #expect(try store.finishedSegments(now: .now + 100) == segments)
+  }
+
   @Test func anotherKeyCannotRead() async throws {
     let store = try makeStore()
     defer { try? FileManager.default.removeItem(at: store.directory) }
@@ -119,9 +158,10 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
       var edited = intact
       edited[position] ^= 0x01
       try edited.write(to: segment.url)
-      let read = try? store.read(segment)
-      // A changed length can only look like a cut; altered audio must never be returned as valid.
-      #expect(read == nil || (read?.isComplete == false && (read?.packets.count ?? 0) < 5))
+      guard let read = try? store.read(segment) else { continue }
+      // A changed length can only look like a cut: what comes back is always an untouched prefix.
+      #expect(!read.isComplete)
+      #expect(read.packets == (0..<read.packets.count).map { Data(repeating: UInt8($0), count: 60) })
     }
     try (intact + Data([0])).write(to: segment.url)
     #expect(throws: CaptureError.corruptSegment) { try store.read(segment) }

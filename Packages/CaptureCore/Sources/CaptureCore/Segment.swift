@@ -31,6 +31,7 @@ public struct SegmentContents: Sendable {
 enum SegmentCoding {
   static let magic = Data("MICSEG".utf8)
   static let maximumRecord = 1 << 20
+  static let maximumHeader = 4096
 
   static func authenticatedData(header: Data, index: Int, isLast: Bool) -> Data {
     var data = Data(SHA256.hash(data: header))
@@ -111,15 +112,21 @@ final class SegmentWriter {
 }
 
 enum SegmentReader {
-  static func read(_ url: URL, wrapper: any KeyWrapping) throws -> SegmentContents {
-    var reader = ByteReader(try Data(contentsOf: url))
+  static func header(in data: Data) throws -> (header: SegmentHeader, raw: Data, rest: ByteReader) {
+    var reader = ByteReader(data)
     guard reader.read(SegmentCoding.magic.count) == SegmentCoding.magic,
-      let headerData = reader.readBlock(limit: 4096),
-      let header = try? JSONDecoder().decode(SegmentHeader.self, from: headerData)
+      let raw = reader.readBlock(limit: SegmentCoding.maximumHeader),
+      let header = try? JSONDecoder().decode(SegmentHeader.self, from: raw)
     else { throw CaptureError.notASegment }
     guard header.version == SegmentHeader.currentVersion else {
       throw CaptureError.unsupportedSegmentVersion(header.version)
     }
+    return (header, raw, reader)
+  }
+
+  static func read(_ url: URL, wrapper: any KeyWrapping) throws -> SegmentContents {
+    let (header, headerData, rest) = try header(in: try Data(contentsOf: url))
+    var reader = rest
     let key = try wrapper.unwrap(header.wrappedKey, segment: header.id)
 
     var packets: [Data] = []

@@ -20,7 +20,21 @@ how much of the day was really captured.
 - **Dead man's notice.** A local notification is scheduled ahead and pushed back while recording works, so it appears if
   the app dies.
 
-No servers, no accounts, no third-party dependencies. Recordings are deleted after seven days.
+Recordings are deleted from the phone after seven days. The app has no third-party dependencies, no account and no
+cloud.
+
+## Sending recordings home
+
+`Server/` is a small service for a computer on the same network. The computer shows a single-use QR, the phone scans it
+and asks for confirmation, and from then on it sends finished recordings over TLS while charging. The phone accepts only
+the certificate it saw when pairing and only local addresses. Tested end to end on one Mac, not in daily use yet.
+
+```sh
+cd Server
+export MIC_BIND_HOST=192.168.1.10 MIC_PUBLIC_HOST=192.168.1.10
+uv run mic-server serve
+uv run mic-server pair     # in another terminal
+```
 
 ## Build
 
@@ -28,6 +42,7 @@ Requires Xcode 27.3 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 cd Packages/CaptureCore && swift test     # core tests, no Xcode needed
+Scripts/test-sync.sh                      # upload, end to end
 
 # Scripts/local.env
 export MIC_TEAM_ID=<your Apple development team>

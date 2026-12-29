@@ -15,6 +15,7 @@ struct StatusView: View {
           Section { warning("Las notificaciones están desactivadas. No se podrá avisar si la grabación se corta.") }
         }
         if let report = controller.today { ReportSections(report: report) }
+        SyncSection()
         Section {
           NavigationLink("Grabaciones") { RecordingsView() }
         } footer: {

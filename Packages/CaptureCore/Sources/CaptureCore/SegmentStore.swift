@@ -2,7 +2,7 @@ import AVFAudio
 import Foundation
 
 public struct StoredSegment: Identifiable, Equatable, Sendable {
-  public let id: String
+  public let id: UUID
   public let url: URL
   public let startedAt: Date
   public let bytes: Int
@@ -40,16 +40,32 @@ public struct SegmentStore: Sendable {
       .filter { $0.pathExtension == Self.fileExtension }
       .compactMap { url in
         let name = url.deletingPathExtension().lastPathComponent
-        guard let stamp = name.split(separator: "-").first.flatMap({ Double($0) }) else { return nil }
+        guard let dash = name.firstIndex(of: "-"), let stamp = Double(name[..<dash]),
+          let id = UUID(uuidString: String(name[name.index(after: dash)...]))
+        else { return nil }
         let bytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        return StoredSegment(
-          id: name, url: url, startedAt: Date(timeIntervalSince1970: stamp / 1000), bytes: bytes)
+        return StoredSegment(id: id, url: url, startedAt: Date(timeIntervalSince1970: stamp / 1000), bytes: bytes)
       }
       .sorted { $0.startedAt < $1.startedAt }
   }
 
   public func read(_ segment: StoredSegment) throws -> SegmentContents {
     try SegmentReader.read(segment.url, wrapper: wrapper)
+  }
+
+  /// Segments nothing is writing to any more, oldest first.
+  public func finishedSegments(now: Date = .now) throws -> [StoredSegment] {
+    // A segment is closed after a minute, so anything older than two is finished or was cut by a crash.
+    try segments().filter { now.timeIntervalSince($0.startedAt) > 2 * CapturePipeline.segmentSeconds }
+  }
+
+  /// The one-time key of a segment, to hand it to the paired PC over an authenticated connection.
+  public func transferKey(of segment: StoredSegment) throws -> Data {
+    let handle = try FileHandle(forReadingFrom: segment.url)
+    defer { try? handle.close() }
+    let start = try handle.read(upToCount: SegmentCoding.magic.count + 4 + SegmentCoding.maximumHeader) ?? Data()
+    let header = try SegmentReader.header(in: start).header
+    return try wrapper.unwrap(header.wrappedKey, segment: header.id).withUnsafeBytes { Data($0) }
   }
 
   @discardableResult

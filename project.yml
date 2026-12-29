@@ -16,6 +16,8 @@ settings:
 packages:
   CaptureCore:
     path: Packages/CaptureCore
+  SyncCore:
+    path: Packages/SyncCore
 targets:
   Mic:
     type: application
@@ -24,6 +26,7 @@ targets:
       - path: App
     dependencies:
       - package: CaptureCore
+      - package: SyncCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.facundollamas.mic
@@ -33,6 +36,12 @@ targets:
       properties:
         CFBundleDisplayName: Mic
         NSMicrophoneUsageDescription: El micrófono se utiliza para grabar las conversaciones mientras la grabación esté activa. El audio se guarda cifrado en este teléfono.
+        NSLocalNetworkUsageDescription: La red local se utiliza para enviar las grabaciones a la computadora vinculada.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.facundollamas.mic.pairing
+            CFBundleURLSchemes: [mic-pair]
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

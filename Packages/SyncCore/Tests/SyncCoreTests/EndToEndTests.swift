@@ -1,0 +1,58 @@
+import CaptureCore
+import CryptoKit
+import Foundation
+import Testing
+
+@testable import SyncCore
+
+/// Runs against a real local server. `Scripts/test-sync.sh` starts it and passes the pairing links.
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["MIC_TEST_LINK"] != nil))
+struct EndToEndTests {
+  private func link(pin: String? = nil) throws -> PairingLink {
+    var text = try #require(ProcessInfo.processInfo.environment["MIC_TEST_LINK"])
+    if let pin { text = text.replacing(/pin=[0-9a-f]{64}/, with: "pin=\(pin)") }
+    return try #require(URL(string: text).flatMap(PairingLink.init))
+  }
+
+  private func phone() throws -> (store: SegmentStore, folder: URL) {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "sync-\(UUID().uuidString)")
+    return (try SegmentStore(directory: folder, wrapper: MasterKeyWrapper(master: .init(size: .bits256))), folder)
+  }
+
+  @Test func refusesAnotherCertificateThenPairsAndUploads() async throws {
+    let good = try link()
+    let impostor = try link(pin: String(repeating: "0", count: 64))
+    await #expect(throws: SyncError.wrongServer) { try await ServerClient.pair(impostor, deviceName: "iPhone") }
+
+    let server = try await ServerClient.pair(good, deviceName: "iPhone")
+    await #expect(throws: SyncError.pairingRejected) { try await ServerClient.pair(good, deviceName: "iPhone") }
+
+    let (store, folder) = try phone()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let ages: [TimeInterval] = [600, 500, 400, 5]
+    for age in ages { try await record(seconds: 2, at: .now - age, in: store) }
+    // A damaged recording in the middle must not stop the others.
+    let damaged = try store.segments()[1]
+    var bytes = try Data(contentsOf: damaged.url)
+    bytes[bytes.count - 60] ^= 1
+    try bytes.write(to: damaged.url)
+
+    let uploader = Uploader(store: store, ledger: folder.appending(path: "uploaded.json"))
+    let client = try ServerClient(server)
+    #expect(await client.isReachable())
+    #expect(try await uploader.pendingCount() == 3, "the one still being recorded waits")
+    try await uploader.run(with: client)
+    #expect(try await uploader.pendingCount() == 1)
+    #expect(try await client.missing(try store.segments().map(\.id)).count == 2)
+
+    // After losing its notes the phone asks again and sends nothing twice.
+    try await uploader.reset()
+    try await uploader.run(with: client)
+    #expect(try await uploader.pendingCount() == 1)
+
+    let stranger = HomeServer(host: server.host, port: server.port, pin: server.pin, deviceID: UUID(), token: "no")
+    await #expect(throws: SyncError.notAuthorized) { try await ServerClient(stranger).missing([]) }
+    let absent = HomeServer(host: server.host, port: 1025, pin: server.pin, deviceID: UUID(), token: "no")
+    #expect(await (try ServerClient(absent)).isReachable() == false)
+  }
+}

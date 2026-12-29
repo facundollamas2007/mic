@@ -30,29 +30,37 @@ public struct MasterKeyWrapper: KeyWrapping {
   }
 }
 
-/// Keeps the master key in the Keychain of this device only: never in iCloud, backups or files.
-public enum KeyVault {
+/// The one place that talks to the Keychain. Items stay on this device: never in iCloud, backups or files.
+public enum DeviceKeychain {
   private static let service = "com.facundollamas.mic.capture"
-  private static let account = "master-key-v1"
 
-  public static func masterKey() throws -> SymmetricKey {
-    var query = base
+  public static func read(_ account: String) throws -> Data? {
+    var query = item(account)
     query[kSecReturnData as String] = true
-    var item: CFTypeRef?
-    let status = SecItemCopyMatching(query as CFDictionary, &item)
-    switch status {
-    case errSecSuccess:
-      guard let data = item as? Data, data.count == 32 else { throw CaptureError.keychain(status: status) }
-      return SymmetricKey(data: data)
-    case errSecItemNotFound:
-      return try createKey()
-    default:
-      // Never create a new key on another error: it would orphan every stored recording.
+    var result: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    if status == errSecItemNotFound { return nil }
+    guard status == errSecSuccess, let data = result as? Data else { throw CaptureError.keychain(status: status) }
+    return data
+  }
+
+  public static func add(_ data: Data, as account: String) throws {
+    var attributes = item(account)
+    attributes[kSecValueData as String] = data
+    // Readable while locked, because recording and uploading happen with the screen off.
+    attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let status = SecItemAdd(attributes as CFDictionary, nil)
+    guard status == errSecSuccess else { throw CaptureError.keychain(status: status) }
+  }
+
+  public static func delete(_ account: String) throws {
+    let status = SecItemDelete(item(account) as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else {
       throw CaptureError.keychain(status: status)
     }
   }
 
-  private static var base: [String: Any] {
+  private static func item(_ account: String) -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -60,15 +68,20 @@ public enum KeyVault {
       kSecUseDataProtectionKeychain as String: true,
     ]
   }
+}
 
-  private static func createKey() throws -> SymmetricKey {
+public enum KeyVault {
+  private static let account = "master-key-v1"
+
+  /// Creates the key only when there is none. On any other error it throws: a new key would orphan every
+  /// stored recording.
+  public static func masterKey() throws -> SymmetricKey {
+    if let data = try DeviceKeychain.read(account) {
+      guard data.count == 32 else { throw CaptureError.keychain(status: errSecDecode) }
+      return SymmetricKey(data: data)
+    }
     let key = SymmetricKey(size: .bits256)
-    var attributes = base
-    attributes[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
-    // Readable while locked, because segments are created with the screen off.
-    attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    let status = SecItemAdd(attributes as CFDictionary, nil)
-    guard status == errSecSuccess else { throw CaptureError.keychain(status: status) }
+    try DeviceKeychain.add(key.withUnsafeBytes { Data($0) }, as: account)
     return key
   }
 }
