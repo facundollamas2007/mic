@@ -78,3 +78,6 @@ def test_a_voice_is_named_only_when_it_is_clear() -> None:
     )
     assert match({"A": (1.0, 0.0)}, known) == {}, "prints of another model are not comparable"
     assert match({"A": (0.0, 0.0, 0.0)}, known) == {}
+    split = {"B": (0.8, 0.65, 0.0)}
+    assert match(split, known) == {"B": "me"}
+    assert match(split, known, {"me"}) == {}, "never the second best because the best is already there"

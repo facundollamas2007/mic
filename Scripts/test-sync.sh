@@ -19,7 +19,7 @@ from mic_server.contract import Word
 from mic_server.library import Library
 words = [Word(text="hola", start_ms=0, end_ms=500, speaker="A"), Word(text="buenas", start_ms=600, end_ms=900, speaker="B")]
 with db.connect() as c:
-    Library(db, i).save(c, UUID(int=7), datetime(2026, 12, 29, 12, 0, 1, 250000, UTC), 0.9, words, build_turns(words), [], {"A": (1.0, 0.0)})
+    Library(Storage(s.data_dir, db, i), i).save(c, UUID(int=7), datetime(2026, 12, 29, 12, 0, 1, 250000, UTC), 0.9, words, build_turns(words), [], {"A": (1.0, 0.0)}, [])
 print(pairing_link(s, i, Storage(s.data_dir, db, i).create_pairing(5)))')"
 (cd Packages/SyncCore && swift test)
 echo "--- server log"; cat "$MIC_DATA_DIR/server.log"

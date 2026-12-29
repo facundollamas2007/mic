@@ -35,9 +35,11 @@ struct ConversationView: View {
       }
     }
     .confirmationDialog("¿Eliminar la conversación?", isPresented: $isDeleting, titleVisibility: .visible) {
-      Button("Eliminar", role: .destructive) { Task { if await library.delete(id) { dismiss() } } }
+      Button("Eliminar", role: .destructive) {
+        Task { if let conversation, await library.delete(conversation) { dismiss() } }
+      }
     } message: {
-      Text("Se eliminará del teléfono y de la computadora. Esta acción no se puede deshacer.")
+      Text("Se eliminarán el texto y el audio, en el teléfono y en la computadora. Esta acción no se puede deshacer.")
     }
   }
 

@@ -92,10 +92,13 @@ class Processor:
         return [Interval(item.when.start + part.start, item.when.start + part.end) for part in found]
 
     def _read(self, item: StoredSegment) -> Segment | None:
-        """None if the file is damaged: it must not hold back the rest of the day."""
+        """None if the file is damaged for good, so it does not hold back the rest of the day.
+
+        Any other failure may pass, so it stops the run and leaves the audio pending.
+        """
         try:
             return self._storage.read_segment(item.id)
-        except (InvalidSegment, OSError):
+        except (InvalidSegment, FileNotFoundError):
             log.error("Segment %s cannot be read", item.id)
             return None
 
@@ -116,7 +119,7 @@ class Processor:
         ]
         with self._storage.database.connect() as db:
             for part in parts:
-                self._save(db, origin, part, words, holes, heard.voices)
+                self._save(db, origin, part, words, holes, heard.voices, members)
             self._storage.mark_processed(db, [item.id for item in members])
         return len(parts)
 
@@ -128,6 +131,7 @@ class Processor:
         words: Sequence[Word],
         holes: Sequence[Interval],
         voices: Mapping[str, people.Voiceprint],
+        members: Sequence[StoredSegment],
     ) -> None:
         start, end = part[0].start_ms, max(turn.end_ms for turn in part)
         moved = [
@@ -158,4 +162,9 @@ class Processor:
             moved,
             gaps,
             voices,
+            [item.id for item in members if self._within(item, origin, whole)],
         )
+
+    @staticmethod
+    def _within(item: StoredSegment, origin: float, whole: Interval) -> bool:
+        return whole.overlap(Interval(item.when.start - origin, item.when.end - origin)) > 0

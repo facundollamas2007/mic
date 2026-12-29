@@ -2,7 +2,7 @@
 
 import struct
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from sqlite3 import Connection
 from uuid import UUID, uuid4
 
@@ -10,9 +10,9 @@ from pydantic import BaseModel
 
 from . import people
 from .contract import Analysis, Conversation, Gap, Speaker, Summary, Turn, Word
-from .database import Database
 from .errors import NameTaken, NotFound
 from .identity import Identity
+from .storage import Storage
 
 PREVIEW_CHARACTERS = 140
 
@@ -24,8 +24,9 @@ class _Content(BaseModel):
 
 
 class Library:
-    def __init__(self, database: Database, identity: Identity) -> None:
-        self._database = database
+    def __init__(self, storage: Storage, identity: Identity) -> None:
+        self._storage = storage
+        self._database = storage.database
         self._identity = identity
 
     def save(
@@ -38,13 +39,24 @@ class Library:
         turns: Sequence[Turn],
         gaps: Sequence[Gap],
         voices: Mapping[str, people.Voiceprint],
+        segments: Sequence[UUID],
     ) -> None:
         """Runs inside the caller's transaction, so a conversation and its processed audio change together."""
         content = _Content(turns=list(turns), words=list(words), gaps=list(gaps))
         db.execute("DELETE FROM conversations WHERE id = ?", (str(conversation_id),))
         db.execute(
-            "INSERT INTO conversations (id, started_at, seconds, content) VALUES (?, ?, ?, ?)",
-            (str(conversation_id), started_at.isoformat(), seconds, content.model_dump_json()),
+            "INSERT INTO conversations (id, started_at, seconds, content, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (
+                str(conversation_id),
+                started_at.isoformat(),
+                seconds,
+                content.model_dump_json(),
+                datetime.now(UTC).isoformat(),
+            ),
+        )
+        db.executemany(
+            "INSERT INTO conversation_segments VALUES (?, ?)",
+            [(str(conversation_id), str(segment)) for segment in segments],
         )
         labels = list(dict.fromkeys(turn.speaker for turn in turns if turn.speaker is not None))
         for label in labels:
@@ -58,18 +70,19 @@ class Library:
     def summaries(self, since: datetime, until: datetime, limit: int = 500) -> list[Summary]:
         with self._database.connect() as db:
             rows = db.execute(
-                "SELECT id, started_at, seconds, content FROM conversations"
+                "SELECT id, started_at, seconds, content, updated_at FROM conversations"
                 " WHERE started_at >= ? AND started_at < ? ORDER BY started_at DESC LIMIT ?",
                 (since.isoformat(), until.isoformat(), limit),
             ).fetchall()
             result: list[Summary] = []
-            for conversation_id, started_at, seconds, raw in rows:
+            for conversation_id, started_at, seconds, raw, updated_at in rows:
                 content = _Content.model_validate_json(raw)
                 text = " ".join(turn.text for turn in content.turns[:20])
                 result.append(
                     Summary(
                         id=UUID(conversation_id),
                         started_at=datetime.fromisoformat(started_at),
+                        updated_at=datetime.fromisoformat(updated_at),
                         seconds=seconds,
                         speakers=self._speakers(db, UUID(conversation_id)),
                         preview=text[:PREVIEW_CHARACTERS],
@@ -81,16 +94,17 @@ class Library:
     def conversation(self, conversation_id: UUID) -> Conversation:
         with self._database.connect() as db:
             row = db.execute(
-                "SELECT started_at, seconds, content, analysis FROM conversations WHERE id = ?",
+                "SELECT started_at, seconds, content, updated_at, analysis FROM conversations WHERE id = ?",
                 (str(conversation_id),),
             ).fetchone()
             if row is None:
                 raise NotFound
-            started_at, seconds, raw, analysis = row
+            started_at, seconds, raw, updated_at, analysis = row
             content = _Content.model_validate_json(raw)
             return Conversation(
                 id=conversation_id,
                 started_at=datetime.fromisoformat(started_at),
+                updated_at=datetime.fromisoformat(updated_at),
                 seconds=seconds,
                 speakers=self._speakers(db, conversation_id),
                 turns=content.turns,
@@ -99,9 +113,26 @@ class Library:
             )
 
     def delete(self, conversation_id: UUID) -> None:
+        """Erases the text, the voices and the audio, except minutes shared with another conversation."""
+        target = str(conversation_id)
         with self._database.connect() as db:
-            if db.execute("DELETE FROM conversations WHERE id = ?", (str(conversation_id),)).rowcount == 0:
+            only_here = [
+                UUID(row[0])
+                for row in db.execute(
+                    "SELECT segment_id FROM conversation_segments WHERE conversation_id = ?"
+                    " AND segment_id NOT IN"
+                    " (SELECT segment_id FROM conversation_segments WHERE conversation_id != ?)",
+                    (target, target),
+                ).fetchall()
+            ]
+            if db.execute("DELETE FROM conversations WHERE id = ?", (target,)).rowcount == 0:
                 raise NotFound
+            db.execute(
+                "DELETE FROM persons WHERE id NOT IN"
+                " (SELECT person_id FROM speakers WHERE person_id IS NOT NULL)"
+            )
+            self._storage.erase_audio(db, only_here)
+        self._database.forget()
 
     def name_speaker(self, conversation_id: UUID, label: str, name: str, is_owner: bool) -> None:
         """Says who a voice is. Every other conversation is matched again with what was learned."""
@@ -162,13 +193,12 @@ class Library:
             (str(conversation_id),),
         ).fetchall()
         present = {person for _, person, is_confirmed, _ in rows if is_confirmed}
-        known = {person: prints for person, prints in everyone.items() if person not in present}
         voices = {
             label: self._open(sealed, conversation_id)
             for label, _, is_confirmed, sealed in rows
             if not is_confirmed and sealed is not None
         }
-        found = people.match(voices, known)
+        found = people.match(voices, everyone, present)
         for label, _, is_confirmed, _ in rows:
             if not is_confirmed:
                 db.execute(

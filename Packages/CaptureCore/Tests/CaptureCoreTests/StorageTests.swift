@@ -173,6 +173,19 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
     #expect(throws: CaptureError.corruptSegment) { try store.read(segment) }
   }
 
+  @Test func deletesTheMinutesOfAConversation() throws {
+    let store = try makeStore()
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    for minute in 0..<6 {
+      let writer = try SegmentWriter(
+        directory: store.directory, startedAt: start + Double(minute) * 60, wrapper: store.wrapper)
+      try writer.close(with: [Data(repeating: 1, count: 40)])
+    }
+    try store.deleteSegments(overlapping: DateInterval(start: start + 90, end: start + 200))
+    #expect(try store.segments().map { $0.startedAt.timeIntervalSince(start) } == [0, 240, 300])
+  }
+
   @Test func deletesOnlyExpiredRecordingsAndExportsTheRest() async throws {
     let store = try makeStore()
     defer { try? FileManager.default.removeItem(at: store.directory) }

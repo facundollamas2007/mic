@@ -108,11 +108,13 @@ class Storage:
         digest = hashlib.sha256(data).digest()
         with self.database.connect() as db:
             row = db.execute(
-                "SELECT sha256, seconds, protected_key FROM segments WHERE id = ?", (str(segment.id),)
+                "SELECT sha256, seconds, protected_key, audio_deleted_at FROM segments WHERE id = ?",
+                (str(segment.id),),
             ).fetchone()
         if row is not None:
-            stored_digest, stored_seconds, protected = row
-            if stored_digest == digest:
+            stored_digest, stored_seconds, protected, deleted_at = row
+            # Audio that was erased on purpose must not come back.
+            if stored_digest == digest or deleted_at is not None:
                 return False
             # Only the phone that recorded it knows the key, so a longer version with the same key is the
             # rest of a recording that arrived cut.
@@ -130,7 +132,7 @@ class Storage:
                 " protected_key, path, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET seconds = excluded.seconds,"
                 " is_complete = excluded.is_complete, bytes = excluded.bytes, sha256 = excluded.sha256,"
-                " received_at = excluded.received_at, processed_at = NULL",
+                " received_at = excluded.received_at",
                 (
                     str(segment.id),
                     str(device_id),
@@ -177,17 +179,24 @@ class Storage:
         """Removes old audio that was already processed. The row stays, so the phone never sends it again."""
         with self.database.connect() as db:
             rows = db.execute(
-                "SELECT id, path FROM segments WHERE processed_at IS NOT NULL AND audio_deleted_at IS NULL"
+                "SELECT id FROM segments WHERE processed_at IS NOT NULL AND audio_deleted_at IS NULL"
                 " AND started_at < ?",
                 (before.isoformat(),),
             ).fetchall()
-            for segment_id, path in rows:
-                (self._folder / path).unlink(missing_ok=True)
-                db.execute(
-                    "UPDATE segments SET audio_deleted_at = ?, protected_key = x'' WHERE id = ?",
-                    (datetime.now(UTC).isoformat(), segment_id),
-                )
+            self.erase_audio(db, [UUID(row[0]) for row in rows])
         return len(rows)
+
+    def erase_audio(self, db: sqlite3.Connection, ids: Iterable[UUID]) -> None:
+        """Deletes the files and their keys. The rows stay, so the phone never sends them again."""
+        now = datetime.now(UTC).isoformat()
+        for segment_id in ids:
+            row = db.execute("SELECT path FROM segments WHERE id = ?", (str(segment_id),)).fetchone()
+            (self._folder / row[0]).unlink(missing_ok=True)
+            db.execute(
+                "UPDATE segments SET audio_deleted_at = COALESCE(audio_deleted_at, ?), protected_key = x''"
+                " WHERE id = ?",
+                (now, str(segment_id)),
+            )
 
     @staticmethod
     def _write(path: Path, data: bytes) -> None:

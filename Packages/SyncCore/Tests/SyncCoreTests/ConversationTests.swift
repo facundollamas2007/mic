@@ -7,6 +7,7 @@ import Testing
   /// Literal output of the server, so a change on one side only is noticed.
   static let json = """
     {"schema_version":1,"id":"5f0c1c1e-3b1c-5d0a-8c55-0b7c5a3a9d10","started_at":"2026-12-29T12:00:01.250000Z",
+     "updated_at":"2026-12-30T03:00:00Z",
      "seconds":9.5,"speakers":[{"label":"A","name":"Yo","is_owner":true,"is_confirmed":true},
      {"label":"B","name":null,"is_owner":false,"is_confirmed":false}],
      "turns":[{"id":0,"speaker":"A","start_ms":0,"end_ms":900,"text":"Hola","is_uncertain":false},
@@ -33,12 +34,14 @@ import Testing
     let cache = try ConversationCache(folder: folder)
     let found = try ContractCoding.decoder.decode(Conversation.self, from: Data(Self.json.utf8))
     let summary = ConversationSummary(
-      id: found.id, startedAt: found.startedAt, seconds: 9.5, speakers: found.speakers, preview: "Hola", hasGaps: true)
+      id: found.id, startedAt: found.startedAt, updatedAt: found.updatedAt, seconds: 9.5, speakers: found.speakers,
+      preview: "Hola", hasGaps: true)
     try await cache.store([summary])
     try await cache.store(found)
     let reopened = try ConversationCache(folder: folder)
     #expect(await reopened.summaries() == [summary])
     #expect(await reopened.conversation(found.id) == found)
+    #expect(await reopened.conversation(found.id)?.isCurrent(summary) == true)
     try await reopened.store([])
     #expect(await reopened.conversation(found.id) == nil)
   }

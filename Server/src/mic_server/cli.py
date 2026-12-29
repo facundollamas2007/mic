@@ -38,7 +38,7 @@ def main() -> None:
     match arguments.command:
         case "serve":
             uvicorn.run(
-                create_app(settings, storage, Library(database, identity)),
+                create_app(settings, storage, Library(storage, identity)),
                 host=settings.bind_host,
                 port=settings.port,
                 ssl_certfile=str(identity.certificate_path),

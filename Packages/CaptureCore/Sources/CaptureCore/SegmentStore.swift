@@ -80,6 +80,14 @@ public struct SegmentStore: Sendable {
     return expired.count
   }
 
+  /// Deletes every segment that may hold audio of that period, whole minutes included.
+  public func deleteSegments(overlapping period: DateInterval) throws {
+    let first = period.start - CapturePipeline.segmentSeconds
+    for segment in try segments() where segment.startedAt > first && segment.startedAt < period.end {
+      try FileManager.default.removeItem(at: segment.url)
+    }
+  }
+
   /// Writes decrypted audio to `url` as M4A. The caller must delete the file once it has been shared.
   public func export(_ segments: [StoredSegment], to url: URL) throws {
     guard !segments.isEmpty else { throw CaptureError.nothingToExport }

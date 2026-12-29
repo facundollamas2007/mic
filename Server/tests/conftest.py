@@ -56,5 +56,6 @@ def service(tmp_path: Path) -> Service:
     folder = tmp_path / "data"
     settings = Settings(data_dir=folder, max_segment_bytes=100_000)
     identity, database = Identity(folder / "identity", "127.0.0.1"), Database(folder / "mic.sqlite3")
-    storage, library = Storage(folder, database, identity), Library(database, identity)
+    storage = Storage(folder, database, identity)
+    library = Library(storage, identity)
     return Service(TestClient(create_app(settings, storage, library)), storage, library, folder)

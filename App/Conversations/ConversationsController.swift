@@ -29,7 +29,7 @@ final class ConversationsController {
       summaries = try await client.conversations(from: .now - Self.period, to: .now + 86_400)
       try await cache?.store(summaries)
       // Kept on the phone so they can be read away from home.
-      for summary in summaries where await cache?.conversation(summary.id)?.speakers != summary.speakers {
+      for summary in summaries where await cache?.conversation(summary.id)?.isCurrent(summary) != true {
         try await cache?.store(try await client.conversation(summary.id))
       }
     } catch SyncError.unreachable {
@@ -62,12 +62,16 @@ final class ConversationsController {
     return nil
   }
 
-  func delete(_ id: UUID) async -> Bool {
-    guard let client = sync.client else { return false }
+  func delete(_ conversation: Conversation) async -> Bool {
+    guard let client = sync.client else {
+      problem = "Para eliminar la conversación debe haber una computadora vinculada."
+      return false
+    }
     do {
-      try await client.delete(id)
-      summaries.removeAll { $0.id == id }
+      try await client.delete(conversation.id)
+      summaries.removeAll { $0.id == conversation.id }
       try await cache?.store(summaries)
+      try CaptureController.shared.store?.deleteSegments(overlapping: conversation.interval)
       return true
     } catch SyncError.unreachable {
       problem = "La computadora no responde. La conversación no se eliminó."

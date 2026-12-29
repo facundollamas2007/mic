@@ -81,6 +81,8 @@ class Analysis(Model):
 class Summary(Model):
     id: UUID
     started_at: datetime
+    # Changes when the text does, so the phone knows its copy is old.
+    updated_at: datetime
     seconds: float
     speakers: list[Speaker]
     preview: str
@@ -91,6 +93,7 @@ class Conversation(Model):
     schema_version: int = SCHEMA_VERSION
     id: UUID
     started_at: datetime
+    updated_at: datetime
     seconds: float
     speakers: list[Speaker]
     turns: list[Turn]

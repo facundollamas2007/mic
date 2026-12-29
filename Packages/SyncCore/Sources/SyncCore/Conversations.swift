@@ -51,6 +51,7 @@ public struct Analysis: Codable, Hashable, Sendable {
 public struct ConversationSummary: Codable, Hashable, Sendable, Identifiable {
   public let id: UUID
   public let startedAt: Date
+  public let updatedAt: Date
   public let seconds: Double
   public let speakers: [Speaker]
   public let preview: String
@@ -60,11 +61,20 @@ public struct ConversationSummary: Codable, Hashable, Sendable, Identifiable {
 public struct Conversation: Codable, Hashable, Sendable, Identifiable {
   public let id: UUID
   public let startedAt: Date
+  public let updatedAt: Date
   public let seconds: Double
   public let speakers: [Speaker]
   public let turns: [Turn]
   public let gaps: [AudioGap]
   public let analysis: Analysis?
+
+  public var interval: DateInterval { DateInterval(start: startedAt, duration: seconds) }
+
+  /// Whether this copy is what the server has now.
+  public func isCurrent(_ summary: ConversationSummary) -> Bool {
+    // Copies on disk keep milliseconds only.
+    abs(updatedAt.timeIntervalSince(summary.updatedAt)) < 0.01 && speakers == summary.speakers
+  }
 
   public func speaker(of turn: Turn) -> Speaker? { speakers.first { $0.label == turn.speaker } }
 }

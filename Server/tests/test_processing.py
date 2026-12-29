@@ -193,6 +193,44 @@ def test_conversations_can_be_deleted_and_need_a_device(service: Service) -> Non
     assert titles(service, headers) == []
 
 
+def test_deleting_a_conversation_erases_its_audio_and_text(service: Service) -> None:
+    receive(service, range(20))
+    models = Models({0: [("A", "secretísimo")], 1: [("A", "sigue")], 10: [("A", "otra")]}, {"A": MINE})
+    Processor(service.storage, service.library, models, models).run()
+    headers = service.pair()
+    other, item = titles(service, headers)
+    url = f"/v1/conversations/{item['id']}"
+    service.client.put(f"{url}/speakers/A", json={"name": "Nombre reservado"}, headers=headers)
+    sent = [UUID(path.stem) for path in service.folder.rglob("*.micseg")]
+    service.client.put(f"/v1/conversations/{other['id']}/speakers/A", json={"name": "Ana"}, headers=headers)
+    assert service.client.delete(url, headers=headers).status_code == 204
+    left = {path.stem for path in service.folder.rglob("*.micseg")}
+    assert len(left) == 18
+    assert service.storage.missing(sent) == [], "the phone must not send it again"
+    raw = b"".join(path.read_bytes() for path in service.folder.glob("mic.sqlite3*"))
+    assert "secretísimo".encode() not in raw
+    assert b"Nombre reservado" not in raw
+    assert b"otra" in raw
+
+
+def test_a_passing_read_error_keeps_the_audio_pending(
+    service: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    receive(service, range(10))
+    models = Models({0: [("A", "uno")]}, {})
+    read = service.storage.read_segment
+
+    def fail(_: UUID) -> Segment:
+        raise PermissionError
+
+    monkeypatch.setattr(service.storage, "read_segment", fail)
+    with pytest.raises(PermissionError):
+        Processor(service.storage, service.library, models, models).run()
+    assert len(service.storage.unprocessed()) == 10
+    monkeypatch.setattr(service.storage, "read_segment", read)
+    assert Processor(service.storage, service.library, models, models).run() == 1
+
+
 def test_audio_is_deleted_only_after_processing(service: Service) -> None:
     receive(service, range(10))
     models = Models({0: [("A", "uno")]}, {})

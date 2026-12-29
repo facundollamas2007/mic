@@ -1,7 +1,7 @@
 """Matches voices to known people. When in doubt it answers nobody: a wrong name is worse than none."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 type Voiceprint = Sequence[float]
 
@@ -17,8 +17,14 @@ def similarity(one: Voiceprint, other: Voiceprint) -> float:
     return math.sumprod(one, other) / scale if scale > 0 else -1.0
 
 
-def match(voices: Mapping[str, Voiceprint], known: Mapping[str, Sequence[Voiceprint]]) -> dict[str, str]:
-    """Speaker label to person ID. Two speakers of a conversation are never the same person."""
+def match(
+    voices: Mapping[str, Voiceprint], known: Mapping[str, Sequence[Voiceprint]], taken: Collection[str] = ()
+) -> dict[str, str]:
+    """Speaker label to person ID. Two speakers of a conversation are never the same person.
+
+    `taken` are people already placed in the conversation. They still compete: a voice that sounds most like
+    one of them gets no name, instead of the name of whoever comes second.
+    """
     candidates: list[tuple[float, str, str]] = []
     for label, voice in voices.items():
         scores = sorted(
@@ -37,6 +43,6 @@ def match(voices: Mapping[str, Voiceprint], known: Mapping[str, Sequence[Voicepr
 
     result: dict[str, str] = {}
     for _, label, person in sorted(candidates, reverse=True):
-        if person not in result.values():
+        if person not in taken and person not in result.values():
             result[label] = person
     return result
