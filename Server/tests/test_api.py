@@ -1,6 +1,6 @@
 import sqlite3
 import stat
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from conftest import Service, Tone
@@ -24,13 +24,7 @@ def test_uploads_once_and_keeps_it_readable(service: Service, tone: Tone) -> Non
     assert service.client.post("/v1/segments/missing", json=ask, headers=device).json()["missing"] == [other]
     files = [path for path in service.folder.rglob("*") if path.is_file() and "segments" in path.parts]
     assert len(files) == 1
-    assert len(service.storage.read_segment(uuid4_from(tone.id)).packets) == tone.packets
-
-
-def uuid4_from(text: str):  # noqa: ANN201
-    from uuid import UUID
-
-    return UUID(text)
+    assert len(service.storage.read_segment(UUID(tone.id)).packets) == tone.packets
 
 
 def test_nothing_on_disk_reveals_the_key_or_is_public(service: Service, tone: Tone) -> None:
@@ -58,17 +52,33 @@ def test_every_route_needs_a_paired_device(service: Service, tone: Tone, header:
 def test_a_revoked_device_is_rejected(service: Service) -> None:
     device = service.pair()
     device_id = service.storage.devices()[0][0]
-    assert service.storage.revoke(uuid4_from(device_id))
+    assert service.storage.revoke(UUID(device_id))
     assert service.client.post("/v1/segments/missing", json={"ids": []}, headers=device).status_code == 401
 
 
-def test_one_device_cannot_see_or_replace_anothers_recordings(service: Service, tone: Tone) -> None:
-    owner, stranger = service.pair(), service.pair()
+def test_a_phone_paired_again_keeps_working(service: Service, tone: Tone) -> None:
+    before, after = service.pair(), service.pair()
     url = f"/v1/segments/{tone.id}"
-    service.client.put(url, content=tone.data, headers=owner | tone.headers)
-    ask = service.client.post("/v1/segments/missing", json={"ids": [tone.id]}, headers=stranger)
-    assert ask.json()["missing"] == [tone.id]
-    assert service.client.put(url, content=tone.data, headers=stranger | tone.headers).status_code == 409
+    service.client.put(url, content=tone.data, headers=before | tone.headers)
+    ask = service.client.post("/v1/segments/missing", json={"ids": [tone.id]}, headers=after)
+    assert ask.json()["missing"] == []
+    again = service.client.put(url, content=tone.data, headers=after | tone.headers)
+    assert (again.status_code, again.json()["status"]) == (200, "already_stored")
+
+
+def test_a_cut_recording_is_completed_but_never_shortened(service: Service, tone: Tone) -> None:
+    device = service.pair()
+    url = f"/v1/segments/{tone.id}"
+    ask = {"ids": [tone.id]}
+    cut = tone.data[:-10]
+    assert service.client.put(url, content=cut, headers=device | tone.headers).status_code == 201
+    assert service.client.post("/v1/segments/missing", json=ask, headers=device).json()["missing"] == [
+        tone.id
+    ]
+    assert service.client.put(url, content=tone.data, headers=device | tone.headers).status_code == 201
+    assert service.client.post("/v1/segments/missing", json=ask, headers=device).json()["missing"] == []
+    assert service.client.put(url, content=cut, headers=device | tone.headers).status_code == 409
+    assert service.storage.read_segment(UUID(tone.id)).is_complete
 
 
 def test_pairing_codes_work_once_and_expire(service: Service) -> None:

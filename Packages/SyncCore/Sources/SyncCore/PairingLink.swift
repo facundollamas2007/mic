@@ -38,7 +38,10 @@ enum LocalNetwork {
   /// Private IPv4 addresses and Bonjour names. Recordings must never be sent to the internet.
   static func contains(_ host: String) -> Bool {
     if host.wholeMatch(of: /[A-Za-z0-9-]{1,63}\.local/) != nil { return true }
-    guard host.wholeMatch(of: /\d{1,3}(\.\d{1,3}){3}/) != nil, let address = IPv4Address(host) else { return false }
+    // Leading zeros are refused because some code reads them as octal: 010.0.0.1 could mean 8.0.0.1.
+    guard host.wholeMatch(of: /(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}/) != nil, let address = IPv4Address(host) else {
+      return false
+    }
     let bytes = [UInt8](address.rawValue)
     switch (bytes[0], bytes[1]) {
     case (10, _), (192, 168), (172, 16...31), (127, _): return true

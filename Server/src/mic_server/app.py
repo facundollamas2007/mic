@@ -82,9 +82,9 @@ def create_app(settings: Settings, storage: Storage) -> FastAPI:
         device_id, token = storage.pair(body.code, body.device_name)
         return PairResponse(device_id=device_id, token=token)
 
-    @app.post("/v1/segments/missing")
-    def missing(body: MissingRequest, device_id: Device) -> MissingResponse:
-        return MissingResponse(missing=storage.missing(device_id, body.ids))
+    @app.post("/v1/segments/missing", dependencies=[Depends(device)])
+    def missing(body: MissingRequest) -> MissingResponse:
+        return MissingResponse(missing=storage.missing(body.ids))
 
     @app.put("/v1/segments/{segment_id}")
     async def upload(

@@ -22,7 +22,7 @@ import Testing
 
   @Test(arguments: [
     "8.8.8.8", "172.32.0.1", "192.169.1.1", "example.com", "studio.local.example.com", "192.168.1.10.example.com",
-    "evil.com%2F.local", "user@studio.local", "0x7f.1", "192.168.1", "", "[::1]",
+    "evil.com%2F.local", "user@studio.local", "0x7f.1", "010.0.0.4", "192.168.01.1", "192.168.1", "", "[::1]",
   ])
   func rejectsAnythingElse(host: String) { #expect(link(host: host) == nil) }
 

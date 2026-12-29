@@ -1,6 +1,7 @@
 """Database and files. The only module that touches either."""
 
 import hashlib
+import hmac
 import os
 import secrets
 import shutil
@@ -54,6 +55,8 @@ class Storage:
         try:
             db.execute("PRAGMA journal_mode = WAL")
             db.execute("PRAGMA foreign_keys = ON")
+            # A confirmed recording may be deleted from the phone, so its row must survive a power cut.
+            db.execute("PRAGMA synchronous = FULL")
             with db:
                 yield db
         finally:
@@ -111,30 +114,35 @@ class Storage:
 
     # Segments
 
-    def missing(self, device_id: UUID, wanted: Iterable[UUID]) -> list[UUID]:
+    def missing(self, wanted: Iterable[UUID]) -> list[UUID]:
+        """The ones not stored whole. Not limited to one device: a phone paired again keeps its recordings."""
         ids = list(dict.fromkeys(wanted))
         with self._connect() as db:
             known = {
                 row[0]
                 for segment_id in ids
                 for row in db.execute(
-                    "SELECT id FROM segments WHERE id = ? AND device_id = ?",
-                    (str(segment_id), str(device_id)),
+                    "SELECT id FROM segments WHERE id = ? AND is_complete = 1", (str(segment_id),)
                 )
             }
         return [segment_id for segment_id in ids if str(segment_id) not in known]
 
     def add_segment(self, device_id: UUID, segment: segments.Segment, data: bytes, key: bytes) -> bool:
-        """Stores a verified segment. Returns False if this exact one was already here."""
+        """Stores a verified segment. Returns False if there was nothing new in it."""
         digest = hashlib.sha256(data).digest()
         with self._connect() as db:
             row = db.execute(
-                "SELECT device_id, sha256 FROM segments WHERE id = ?", (str(segment.id),)
+                "SELECT sha256, seconds, protected_key FROM segments WHERE id = ?", (str(segment.id),)
             ).fetchone()
         if row is not None:
-            if row == (str(device_id), digest):
+            stored_digest, stored_seconds, protected = row
+            if stored_digest == digest:
                 return False
-            raise SegmentConflict
+            # Only the phone that recorded it knows the key, so a longer version with the same key is the
+            # rest of a recording that arrived cut.
+            stored_key = self._identity.reveal(protected, segment.id.bytes)
+            if not hmac.compare_digest(stored_key, key) or segment.seconds <= stored_seconds:
+                raise SegmentConflict
         if shutil.disk_usage(self._folder).free < self._min_free_bytes + len(data):
             raise StorageFull
 
@@ -144,7 +152,9 @@ class Storage:
             db.execute(
                 "INSERT INTO segments (id, device_id, started_at, seconds, is_complete, bytes, sha256,"
                 " protected_key, path, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(id) DO NOTHING",
+                " ON CONFLICT(id) DO UPDATE SET seconds = excluded.seconds,"
+                " is_complete = excluded.is_complete, bytes = excluded.bytes, sha256 = excluded.sha256,"
+                " received_at = excluded.received_at, processed_at = NULL",
                 (
                     str(segment.id),
                     str(device_id),
@@ -183,8 +193,9 @@ class Storage:
         except BaseException:
             temporary.unlink(missing_ok=True)
             raise
-        folder = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(folder)
-        finally:
-            os.close(folder)
+        for folder in (path.parent, path.parent.parent):
+            descriptor = os.open(folder, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)

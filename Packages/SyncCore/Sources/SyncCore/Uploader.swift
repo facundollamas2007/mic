@@ -46,8 +46,8 @@ public actor Uploader {
         if missing.contains(segment.id) {
           do { try await client.upload(segment, key: try store.transferKey(of: segment)) } catch {
             try save()
-            // One damaged file must not block every later recording. It stays pending and is retried.
-            if case SyncError.rejected(status: 422) = error { continue }
+            // One recording the PC refuses must not block every later recording. It stays pending and is retried.
+            if case SyncError.rejected(let status) = error, [409, 413, 422].contains(status) { continue }
             if error is CaptureError { continue }
             throw error
           }

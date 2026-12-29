@@ -32,6 +32,10 @@ private func buffer(rate: Double, channels: UInt32 = 1, from start: Double, seco
   return AVReadOnlyAudioPCMBuffer(copying: pcm)
 }
 
+private func age(_ segment: StoredSegment, by seconds: TimeInterval) throws {
+  try FileManager.default.setAttributes([.modificationDate: Date.now - seconds], ofItemAtPath: segment.url.path)
+}
+
 private func pitch(at time: Double) -> Double { 200 + 100 * Double(Int(time) % 5) }
 
 private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
@@ -119,11 +123,13 @@ private func measuredPitch(_ samples: ArraySlice<Float>) -> Double {
       try writer.close(with: [Data(repeating: 1, count: 40)])
     }
     let segments = try store.segments()
+    #expect(try store.finishedSegments().isEmpty, "one written just now may be open even if it looks old")
+    try age(segments[0], by: 150)
     let keys = try segments.map { try store.transferKey(of: $0) }
     #expect(keys.allSatisfy { $0.count == 32 })
     #expect(Set(keys).count == 2)
     #expect(try store.finishedSegments() == [segments[0]], "a segment that may still be open is never sent")
-    #expect(try store.finishedSegments(now: .now + 100) == segments)
+    #expect(try store.finishedSegments(now: .now + 130) == segments)
   }
 
   @Test func anotherKeyCannotRead() async throws {

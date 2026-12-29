@@ -62,12 +62,17 @@ final class SyncController {
   }
 
   func accept(_ link: PairingLink) async {
+    guard let uploader else {
+      status = .failed(
+        "El almacenamiento de grabaciones no está disponible. Abra la aplicación nuevamente e inténtelo otra vez.")
+      return
+    }
     do {
       let paired = try await ServerClient.pair(link, deviceName: UIDevice.current.name)
       await stop()
       try DeviceKeychain.delete(Self.account)
       try DeviceKeychain.add(try JSONEncoder().encode(paired), as: Self.account)
-      try await uploader?.reset()
+      try await uploader.reset()
       server = paired
       await refresh()
       sync()

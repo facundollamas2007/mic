@@ -31,11 +31,17 @@ struct EndToEndTests {
     defer { try? FileManager.default.removeItem(at: folder) }
     let ages: [TimeInterval] = [600, 500, 400, 5]
     for age in ages { try await record(seconds: 2, at: .now - age, in: store) }
+    func markAsWrittenLongAgo() throws {
+      for segment in try store.segments().dropLast() {
+        try FileManager.default.setAttributes([.modificationDate: Date.now - 300], ofItemAtPath: segment.url.path)
+      }
+    }
     // A damaged recording in the middle must not stop the others.
     let damaged = try store.segments()[1]
     var bytes = try Data(contentsOf: damaged.url)
     bytes[bytes.count - 60] ^= 1
     try bytes.write(to: damaged.url)
+    try markAsWrittenLongAgo()
 
     let uploader = Uploader(store: store, ledger: folder.appending(path: "uploaded.json"))
     let client = try ServerClient(server)

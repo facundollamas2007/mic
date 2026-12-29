@@ -55,8 +55,13 @@ public struct SegmentStore: Sendable {
 
   /// Segments nothing is writing to any more, oldest first.
   public func finishedSegments(now: Date = .now) throws -> [StoredSegment] {
-    // A segment is closed after a minute, so anything older than two is finished or was cut by a crash.
-    try segments().filter { now.timeIntervalSince($0.startedAt) > 2 * CapturePipeline.segmentSeconds }
+    // A segment is closed after a minute, so one started and last written over two minutes ago is finished or
+    // was cut by a crash. Both dates are needed: the clock can jump while a segment is open.
+    let limit = 2 * CapturePipeline.segmentSeconds
+    return try segments().filter { segment in
+      let written = try segment.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+      return now.timeIntervalSince(segment.startedAt) > limit && now.timeIntervalSince(written ?? now) > limit
+    }
   }
 
   /// The one-time key of a segment, to hand it to the paired PC over an authenticated connection.
