@@ -116,6 +116,9 @@ final class CaptureController {
     }
   }
 
+  /// What the microphone hears right now. Read only while someone is looking, so it costs nothing otherwise.
+  func liveListening() async -> LiveListening { await storage?.pipeline.live ?? LiveListening() }
+
   func becameActive() async {
     send(.becameActive)
     await deleteExpired()

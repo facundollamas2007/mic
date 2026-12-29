@@ -7,8 +7,9 @@ struct RootView: View {
   var body: some View {
     @Bindable var library = library
     TabView {
+      Tab("Ahora", systemImage: "waveform") { LiveView() }
       Tab("Conversaciones", systemImage: "text.bubble") { ConversationsView() }
-      Tab("Grabación", systemImage: capture.phase.symbol) { StatusView() }
+      Tab("Grabación", systemImage: "gearshape") { StatusView() }
         .badge(capture.phase == .recording || capture.phase == .starting ? nil : Text("!"))
     }
     .alert("No se pudo completar la operación", isPresented: isPresented, presenting: library.problem) { _ in

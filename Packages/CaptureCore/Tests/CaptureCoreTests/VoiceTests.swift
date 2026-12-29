@@ -73,6 +73,22 @@ private final class BrokenDetector: VoiceDetecting {
     #expect(last.listeningSince == last.startedAt)
   }
 
+  @Test func showsWhatIsBeingHeardRightNow() async throws {
+    var live = LiveListening()
+    let quiet = [Float](repeating: 0.0003, count: 4096)
+    let loud = [Float](repeating: 0.1, count: 4096)
+    for index in 0..<50 { live.add(quiet, voice: 0.01, isKept: false, at: start + Double(index)) }
+    #expect(live.moments.count == LiveListening.momentsShown)
+    #expect(live.lastVoiceAt == nil)
+    live.add(loud, voice: 0.9, isKept: true, at: start + 60)
+    live.add(quiet, voice: 0.02, isKept: true, at: start + 61)
+    #expect(live.lastVoiceAt == start + 60)
+    let last = Array(live.moments.suffix(3))
+    #expect(last.map(\.hasVoice) == [false, true, false])
+    #expect(last[1].level > 0.7 && last[0].level < 0.1)
+    #expect(Set(live.moments.map(\.id)).count == live.moments.count)
+  }
+
   /// Real clocks drift about a hundred times less; this is a whole day in a few minutes.
   @Test func clocksDriftingApartAreNotLostAudio() async throws {
     let result = try await record(

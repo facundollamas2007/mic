@@ -28,6 +28,7 @@ public actor CapturePipeline {
   private var encoder: OpusEncoder?
   private var writer: SegmentWriter?
   private var packets: [Data] = []
+  public private(set) var live = LiveListening()
   private var heardSeconds: TimeInterval = 0
   private var storedSeconds: TimeInterval = 0
 
@@ -86,6 +87,7 @@ public actor CapturePipeline {
     writer = nil
     encoder = nil
     packets = []
+    live.moments = []
     samples = []
     lead = []
     gate = VoiceGate()
@@ -119,7 +121,10 @@ public actor CapturePipeline {
   }
 
   private func decide(_ window: [Float], start: Date) throws {
-    guard gate.shouldKeep(probability: probability(in: window)) else {
+    let voice = probability(in: window)
+    let isKept = gate.shouldKeep(probability: voice)
+    live.add(window, voice: voice, isKept: isKept, at: start)
+    guard isKept else {
       try closeSegment()
       lead.append(window)
       if lead.count > VoiceGate.leadWindows { lead.removeFirst() }
