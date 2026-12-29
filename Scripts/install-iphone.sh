@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds a Release app and installs it on the iPhone. Needs Xcode and the phone paired.
+# Builds a Release app and installs it on the iPhone. Needs Xcode and the phone paired; no cable needed on the same WiFi.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"

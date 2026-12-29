@@ -8,7 +8,7 @@ User-facing text is in Spanish, formal register. Code, comments and docs are in 
 ## Status
 
 1. **Recorder pilot (current).** Records continuously and measures what is lost and what it costs in battery.
-   Written and type-checked, not yet built with Xcode or run on a phone.
+   Builds and installs; the three-day test on a real phone has not started.
 2. Voice detection (FluidAudio with Silero, on the CPU). First only marks what it would discard.
 3. Pairing with a PC at home and upload while charging.
 4. Transcription and speaker separation on the PC, with local models.

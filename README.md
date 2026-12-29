@@ -6,7 +6,7 @@ iOS can stop a recording without telling anyone: a call takes the microphone, th
 delivering buffers of exact zeros. Mic treats every one of those as a gap with a start, an end and a reason, and shows
 how much of the day was really captured.
 
-> **Status:** early pilot. The core is tested on macOS; the app is type-checked but has not run on a phone yet.
+> **Status:** early pilot. The core is tested on macOS; the test of whole days on a real phone has not started.
 
 ## How it works
 
@@ -33,7 +33,7 @@ cd Packages/CaptureCore && swift test     # core tests, no Xcode needed
 export MIC_TEAM_ID=<your Apple development team>
 export MIC_DEVICE=<identifier from: xcrun devicectl list devices>
 
-Scripts/install-iphone.sh
+Scripts/install-iphone.sh                 # over WiFi if the phone is already paired
 ```
 
 ## Recording other people
