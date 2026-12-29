@@ -53,6 +53,16 @@ import Testing
     #expect(CaptureReport(entries: entries, from: start, to: minute(20)).batteryPointsPerHour == nil)
   }
 
+  @Test func theKernelReportsWhatThisProcessUses() throws {
+    let before = try #require(ProcessPower.current())
+    var value = 1.0
+    let end = Date.now + 0.3
+    while Date.now < end { value = (value * 1.000001).squareRoot() }
+    let used = try #require(ProcessPower.current()) - before
+    #expect(value > 0 && used.cpuSeconds > 0.1)
+    #expect(used.joules > 0.01 && used.joules < 100, "\(used.joules) J")
+  }
+
   @Test func reconstructsAProcessThatDied() async throws {
     let url = file()
     defer { try? FileManager.default.removeItem(at: url) }

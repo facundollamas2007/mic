@@ -21,6 +21,10 @@ public struct JournalEntry: Codable, Equatable, Sendable {
   public var battery: Double?
   public var isCharging: Bool?
   public var thermalState: Int?
+  /// Used by this app since the previous heartbeat.
+  public var cpuSeconds: Double?
+  public var wakeups: Double?
+  public var joules: Double?
   public var detail: String?
 
   public init(

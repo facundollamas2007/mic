@@ -27,6 +27,7 @@ final class CaptureController {
   @ObservationIgnored private let notices = CaptureNotices()
   @ObservationIgnored private var storage: Storage?
   @ObservationIgnored private var hasLaunched = false
+  @ObservationIgnored private var lastPower = ProcessPower.current()
   @ObservationIgnored private var consumer: Task<Void, Never>?
   @ObservationIgnored private var journalWrites: Task<Void, Never>?
   @ObservationIgnored private var retry: Task<Void, Never>?
@@ -245,11 +246,17 @@ final class CaptureController {
 
   private func status(heard: TimeInterval, stored: TimeInterval) -> JournalEntry {
     let device = UIDevice.current
-    return JournalEntry(
+    var entry = JournalEntry(
       date: .now, kind: .heartbeat, recordedSeconds: heard, storedSeconds: stored,
       battery: device.batteryLevel >= 0 ? Double(device.batteryLevel) : nil,
       isCharging: device.batteryState == .charging || device.batteryState == .full,
       thermalState: ProcessInfo.processInfo.thermalState.rawValue)
+    if let now = ProcessPower.current(), let before = lastPower {
+      let used = now - before
+      (entry.cpuSeconds, entry.wakeups, entry.joules) = (used.cpuSeconds, used.wakeups, used.joules)
+      lastPower = now
+    }
+    return entry
   }
 
   // MARK: - Journal
