@@ -66,7 +66,8 @@ class Processor:
         pending = self._storage.unprocessed()
         if not pending:
             return 0
-        # The phone skips silence, so the end of the last segment does not say how long ago the talking stopped.
+        # The phone skips silence, so the end of the last segment does not say how long ago
+        # the talking stopped.
         known_until = max(self._storage.sent_until(), *(item.when.end for item in pending))
         speech = {item.id: self._speech(item) for item in pending}
         candidates = split_at_silences(part for parts in speech.values() for part in parts)
