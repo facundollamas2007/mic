@@ -20,7 +20,7 @@ struct MicApp: App {
           ExportedAudio.deleteAll()
           await controller.launch()
           await sync.launch(store: controller.store)
-          // Only from a terminal: `devicectl device process launch ... -- -comparePower reference,measurement`
+          // Only from a terminal: `devicectl device process launch ... -- -comparePower engine,measurement`
           if let names = UserDefaults.standard.string(forKey: "comparePower") {
             await controller.comparePower(names.split(separator: ",").compactMap { AudioSetup(rawValue: String($0)) })
           }

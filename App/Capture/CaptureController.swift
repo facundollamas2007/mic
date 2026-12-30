@@ -123,9 +123,9 @@ final class CaptureController {
   /// Goes through every way of opening the microphone, a minute each, without stopping the recording. The journal
   /// notes when each one starts, to match them with a power trace taken meanwhile from Xcode.
   func comparePower(_ setups: [AudioSetup]) async {
-    for setup in setups + [.reference] {
+    for setup in setups + [.queue] {
       microphone.setup = setup
-      send(.configurationChanged)
+      startEngine { try $0.start() }
       try? await Task.sleep(for: .seconds(60))
     }
   }
@@ -359,6 +359,15 @@ final class CaptureController {
     ]
     observe(AVAudioSession.mediaServicesWereResetNotification) { _ in .mediaServicesReset }
     observe(.AVAudioEngineConfigurationChange) { _ in .configurationChanged }
+    NotificationCenter.default.addObserver(
+      forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+    ) { [weak self] note in
+      let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
+      MainActor.assumeIsolated {
+        guard let self, self.phase.isWanted else { return }
+        self.note("route changed, reason \(reason): \(self.microphone.routeDescription)")
+      }
+    }
   }
 
   private func observe(_ name: Notification.Name, event: @escaping @Sendable (Notification) -> CaptureEvent) {

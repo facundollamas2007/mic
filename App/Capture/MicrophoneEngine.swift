@@ -8,10 +8,11 @@ struct CapturedBuffer: Sendable {
 /// The only place that touches the audio session and the microphone.
 @MainActor
 final class MicrophoneEngine {
-  var setup = AudioSetup.reference
+  var setup = AudioSetup.queue
 
   private var engine: AVAudioEngine?
   private var captureSession: CaptureSessionSource?
+  private var queue: AudioQueueSource?
   private var continuation: AsyncStream<CapturedBuffer>.Continuation?
 
   /// Long buffers mean fewer wake-ups, which matters when recording all day.
@@ -21,12 +22,23 @@ final class MicrophoneEngine {
     stop()
     if setup == .captureSession { return try startCaptureSession() }
     try configureSession()
-    return try run(AVAudioEngine())
+    return setup == .engine ? try run(AVAudioEngine()) : try startQueue()
+  }
+
+  private func startQueue() throws -> AsyncStream<CapturedBuffer> {
+    let (stream, continuation) = Self.makeStream()
+    let source = try AudioQueueSource(sampleRate: 16_000, bufferSeconds: Self.bufferSeconds) { buffer, time in
+      continuation.yield(CapturedBuffer(audio: buffer, capturedAt: Self.date(of: time, buffer)))
+    }
+    try source.start()
+    queue = source
+    self.continuation = continuation
+    return stream
   }
 
   /// After the system reconfigures the audio. Keeps the session, and only opens a new one if that is not enough.
   func restart() throws -> AsyncStream<CapturedBuffer> {
-    guard let engine, setup != .captureSession else { return try start() }
+    guard let engine, setup == .engine else { return try start() }
     stop()
     do { return try run(engine) } catch { return try start() }
   }
@@ -80,6 +92,8 @@ final class MicrophoneEngine {
     engine?.inputNode.removeTap(onBus: 0)
     engine?.stop()
     engine = nil
+    queue?.stop()
+    queue = nil
     captureSession?.stop()
     captureSession = nil
     continuation?.finish()
@@ -97,7 +111,8 @@ final class MicrophoneEngine {
     let inputs = session.currentRoute.inputs.map(\.portType.rawValue).joined(separator: ",")
     let source = session.currentRoute.inputs.first?.selectedDataSource
     return [
-      setup.rawValue, inputs, "\(Int(session.sampleRate)) Hz", "\((session.ioBufferDuration * 1000).rounded()) ms",
+      setup.rawValue, inputs, "to " + session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","),
+      "\(Int(session.sampleRate)) Hz", "\((session.ioBufferDuration * 1000).rounded()) ms",
       "\(session.inputNumberOfChannels) ch", session.mode.rawValue, source?.dataSourceName ?? "",
       source?.selectedPolarPattern?.rawValue ?? "",
     ].joined(separator: " | ")
@@ -118,7 +133,6 @@ final class MicrophoneEngine {
     if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
       try session.setPreferredInput(builtIn)
     }
-    if setup.isMono { try session.setPreferredInputNumberOfChannels(1) }
   }
 }
 
