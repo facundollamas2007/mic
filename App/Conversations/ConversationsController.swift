@@ -44,6 +44,14 @@ final class ConversationsController {
     return found
   }
 
+  func summary(of day: Date) async -> DaySummary {
+    var found: [Conversation] = []
+    for summary in summaries where Calendar.current.isDate(summary.startedAt, inSameDayAs: day) {
+      if let conversation = await conversation(summary.id) { found.append(conversation) }
+    }
+    return DaySummary(found)
+  }
+
   func name(_ speaker: Speaker, in id: UUID, as name: String, isOwner: Bool) async -> Conversation? {
     guard let client = sync.client else {
       problem = "Para identificar a una persona debe haber una computadora vinculada."

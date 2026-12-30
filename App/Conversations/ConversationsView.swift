@@ -14,6 +14,7 @@ struct ConversationsView: View {
     NavigationStack {
       List(days, id: \.day) { day, items in
         Section(day.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
+          NavigationLink(value: day) { Label("Resumen del día", systemImage: "calendar.day.timeline.left") }
           ForEach(items) { item in
             NavigationLink(value: item.id) { ConversationRow(summary: item) }
           }
@@ -28,6 +29,7 @@ struct ConversationsView: View {
       }
       .navigationTitle("Conversaciones")
       .navigationDestination(for: UUID.self) { ConversationView(id: $0) }
+      .navigationDestination(for: Date.self) { DayView(day: $0) }
       .refreshable { await library.load() }
       .task { await library.load() }
     }

@@ -56,6 +56,7 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 | What is left to send, and sending it | `SyncCore/Uploader.swift` |
 | When to send | `App/Sync/SyncController.swift` |
 | Conversations: contract, requests and copy on the phone | `SyncCore/Conversations.swift` |
+| A whole day: people, times and every finding | `SyncCore/DaySummary.swift` |
 | Conversations: loading, naming, deleting | `App/Conversations/ConversationsController.swift` |
 | Server: splitting the day, who said what, matching voices | `timeline.py`, `attribution.py`, `people.py` |
 | Server: API, format, storage, secrets, settings, errors | `Server/src/mic_server/*.py`, one module each |
