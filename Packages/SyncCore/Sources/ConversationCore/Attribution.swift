@@ -8,10 +8,13 @@ public enum Attribution {
   public struct Heard<Value: Sendable>: Sendable {
     public let value: Value
     public let when: Range<Double>
+    /// The time is a guess, so who said it is one too.
+    public let isApproximate: Bool
 
-    public init(_ value: Value, _ when: Range<Double>) {
+    public init(_ value: Value, _ when: Range<Double>, isApproximate: Bool = false) {
       self.value = value
       self.when = when
+      self.isApproximate = isApproximate
     }
   }
 
@@ -36,7 +39,7 @@ public enum Attribution {
         let (speaker, isUncertain) = speaker(during: word.when, activity)
         return Word(
           text: word.value, startMs: milliseconds(word.when.lowerBound), endMs: milliseconds(word.when.upperBound),
-          speaker: speaker, isUncertain: isUncertain)
+          speaker: speaker, isUncertain: isUncertain || word.isApproximate)
       }
   }
 

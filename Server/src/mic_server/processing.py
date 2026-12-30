@@ -128,6 +128,9 @@ class Processor:
             Interval(item.when.start - origin, item.when.end - origin) for item in members if item not in kept
         ]
         with self._storage.database.connect() as db:
+            # Deleted by the person while the models were working. What is left is processed in the next run.
+            if self._storage.is_any_erased(db, [item.id for item in members]):
+                return 0
             for part in parts:
                 self._save(db, origin, part, words, holes, heard.voices, members)
             self._storage.mark_processed(db, [item.id for item in members])

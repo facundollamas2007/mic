@@ -1,7 +1,7 @@
 import SwiftUI
 import SyncCore
 
-/// Says who a voice is. The PC then looks for the same voice in the other conversations.
+/// Says who a voice is. Whoever processed the conversation then looks for the same voice in the other conversations.
 struct SpeakerNameView: View {
   @Environment(\.dismiss) private var dismiss
   let speaker: Speaker

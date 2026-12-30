@@ -77,6 +77,8 @@ public struct ConversationSummary: Codable, Hashable, Sendable, Identifiable {
   public let speakers: [Speaker]
   public let preview: String
   public let hasGaps: Bool
+
+  public var interval: DateInterval { DateInterval(start: startedAt, duration: max(0, seconds)) }
 }
 
 public struct Conversation: Codable, Hashable, Sendable, Identifiable {

@@ -64,6 +64,10 @@ public final class ServerClient: Sendable {
     return Set(answer.missing)
   }
 
+  func erase(_ ids: [UUID]) async throws {
+    try await perform("POST", "v1/segments/erase", body: try JSONEncoder().encode(["ids": ids]))
+  }
+
   func upload(_ segment: StoredSegment, key: Data) async throws {
     var request = URLRequest(url: base.appending(path: "v1/segments/\(segment.id.uuidString.lowercased())"))
     request.httpMethod = "PUT"

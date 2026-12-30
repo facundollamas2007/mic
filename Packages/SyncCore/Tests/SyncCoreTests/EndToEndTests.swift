@@ -72,6 +72,14 @@ struct EndToEndTests {
     #expect(try await uploader.pendingCount() == 1)
     #expect(try await client.missing(try store.segments().map(\.id)).count == 2)
 
+    // Deleted on the phone while the PC was away: it is remembered, and the PC erases it before anything else.
+    let deleted = try store.segments()[0]
+    try await uploader.erase([deleted.id, UUID()])
+    try FileManager.default.removeItem(at: deleted.url)
+    let reopened = Uploader(store: store, ledger: folder.appending(path: "uploaded.json"))
+    try await reopened.run(with: client)
+    #expect(try await client.missing([deleted.id]).isEmpty, "it stays known, so it is never asked for again")
+
     // After losing its notes the phone asks again and sends nothing twice.
     try await uploader.reset()
     try await uploader.run(with: client)

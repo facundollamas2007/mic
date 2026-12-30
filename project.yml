@@ -29,6 +29,7 @@ targets:
     dependencies:
       - package: CaptureCore
       - package: SyncCore
+        products: [SyncCore, ConversationCore]
       - package: ProcessingCore
     settings:
       base:
@@ -46,7 +47,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.facundollamas.mic.pairing
             CFBundleURLSchemes: [mic-pair]
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, processing]
+        BGTaskSchedulerPermittedIdentifiers: [com.facundollamas.mic.night]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false

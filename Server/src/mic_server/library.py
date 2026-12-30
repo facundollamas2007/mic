@@ -127,12 +127,34 @@ class Library:
             ]
             if db.execute("DELETE FROM conversations WHERE id = ?", (target,)).rowcount == 0:
                 raise NotFound
-            db.execute(
-                "DELETE FROM persons WHERE id NOT IN"
-                " (SELECT person_id FROM speakers WHERE person_id IS NOT NULL)"
-            )
+            self._forget_unused_persons(db)
             self._storage.erase_audio(db, only_here)
         self._database.forget()
+
+    def erase_recordings(self, ids: Sequence[UUID]) -> None:
+        """For a conversation the person deleted on the phone, which this computer may not have processed yet.
+
+        A conversation made here with any of that audio holds the same words, so it goes too. The rest of
+        its audio is processed again. Unknown recordings are ignored: the phone no longer has them to send.
+        """
+        with self._database.connect() as db:
+            known = self._storage.known(db, ids)
+            for segment_id in known:
+                for [target] in db.execute(
+                    "SELECT conversation_id FROM conversation_segments WHERE segment_id = ?",
+                    (str(segment_id),),
+                ).fetchall():
+                    self._storage.process_again(db, target)
+                    db.execute("DELETE FROM conversations WHERE id = ?", (target,))
+            self._forget_unused_persons(db)
+            self._storage.erase_audio(db, known)
+        self._database.forget()
+
+    @staticmethod
+    def _forget_unused_persons(db: Connection) -> None:
+        db.execute(
+            "DELETE FROM persons WHERE id NOT IN (SELECT person_id FROM speakers WHERE person_id IS NOT NULL)"
+        )
 
     def name_speaker(self, conversation_id: UUID, label: str, name: str, is_owner: bool) -> None:
         """Says who a voice is. Every other conversation is matched again with what was learned."""

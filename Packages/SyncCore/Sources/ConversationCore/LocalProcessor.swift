@@ -41,37 +41,74 @@ public struct LocalProcessor: Sendable {
     let listeningSince: Double
   }
 
-  /// Groups of recordings that are ready, oldest first. The last conversation waits until five minutes have passed
-  /// without voices, because it may still be going on.
-  public func pending(now: Date = .now) async throws -> [[StoredSegment]] {
-    try await groups(now: now).map { $0.map(\.segment) }
+  public struct Backlog: Equatable, Sendable {
+    /// Conversations that can be processed now.
+    public let ready: Int
+    /// Conversations that failed too many times on this phone. The computer can still process them.
+    public let stuck: Int
+
+    public init(ready: Int = 0, stuck: Int = 0) {
+      self.ready = ready
+      self.stuck = stuck
+    }
+  }
+
+  /// The last conversation is not counted until five minutes have passed without voices: it may still be going on.
+  /// `sent` are the recordings the computer has, which are its job.
+  public func backlog(skipping sent: Set<UUID> = [], now: Date = .now) async throws -> Backlog {
+    let all = try await groups(skipping: sent, now: now)
+    let ready = await withoutStuck(all).count
+    return Backlog(ready: ready, stuck: all.count - ready)
   }
 
   /// Processes one conversation at a time, so memory stays low and stopping loses only the one in progress.
-  /// `shouldContinue` is asked before each. Returns how many conversations were stored.
+  /// `shouldContinue` is asked before each. A conversation that fails does not hold back the others, but two in a row
+  /// mean the problem is not in them, so the run ends. The first error is thrown at the end. Returns how many conversations were stored.
   @discardableResult
   public func run(
-    now: Date = .now, shouldContinue: @Sendable () async -> Bool = { true },
+    skipping sent: Set<UUID> = [], now: Date = .now, shouldContinue: @Sendable () async -> Bool = { true },
     onProgress: @Sendable (_ done: Int, _ total: Int) async -> Void = { _, _ in }
   ) async throws -> Int {
-    let groups = try await groups(now: now)
+    let groups = await withoutStuck(try await groups(skipping: sent, now: now))
     var stored = 0
+    var failure: (any Error)?
+    var failuresInARow = 0
     for (index, group) in groups.enumerated() {
       await onProgress(index, groups.count)
       guard await shouldContinue() else { return stored }
-      let heard = try await recognize(group.map(\.segment))
-      let found = Self.conversations(heard, in: group, now: now)
-      try await library.add(found, processed: Set(group.map(\.segment.id)))
-      stored += found.count
+      let first = group[0].segment.id
+      try await library.beginAttempt(first)
+      do {
+        let heard = try await recognize(group.map(\.segment))
+        let found = Self.conversations(heard, in: group, now: now)
+        try await library.add(found, processed: Set(group.map(\.segment.id)))
+        stored += found.count
+        failuresInARow = 0
+      } catch {
+        if error is CancellationError || Task.isCancelled {
+          try await library.cancelAttempt(first)
+          throw CancellationError()
+        }
+        failure = failure ?? error
+        failuresInARow += 1
+        if failuresInARow == 2 { break }
+      }
     }
-    await onProgress(groups.count, groups.count)
+    if failuresInARow < 2 { await onProgress(groups.count, groups.count) }
     try await library.forgetRecordings(except: Set(try store.segments().map(\.id)))
+    if let failure { throw failure }
     return stored
   }
 
-  private func groups(now: Date) async throws -> [[Recording]] {
+  private func withoutStuck(_ groups: [[Recording]]) async -> [[Recording]] {
+    var result: [[Recording]] = []
+    for group in groups where await !library.isStuck(group[0].segment.id) { result.append(group) }
+    return result
+  }
+
+  private func groups(skipping sent: Set<UUID>, now: Date) async throws -> [[Recording]] {
     var recordings: [Recording] = []
-    for segment in try store.finishedSegments(now: now) {
+    for segment in try store.finishedSegments(now: now) where !sent.contains(segment.id) {
       guard await !library.isProcessed(segment.id) else { continue }
       do {
         let contents = try store.read(segment)

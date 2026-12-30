@@ -39,7 +39,9 @@ struct ConversationView: View {
         Task { if let conversation, await library.delete(conversation) { dismiss() } }
       }
     } message: {
-      Text("Se eliminarán el texto y el audio, en el teléfono y en la computadora. Esta acción no se puede deshacer.")
+      Text(
+        "Se eliminarán el texto y el audio, en el teléfono y en la computadora que lo haya procesado. Esta acción no se puede deshacer."
+      )
     }
   }
 

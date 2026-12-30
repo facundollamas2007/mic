@@ -28,12 +28,17 @@ public actor LocalLibrary {
     var people: [UUID: Person] = [:]
     /// Recordings already processed, or without anything to process.
     var processed: Set<UUID> = []
+    /// How many times each conversation was started and not finished, by its first recording.
+    var attempts: [UUID: Int] = [:]
   }
 
   public enum LibraryError: Error, Equatable {
     case nameTaken
     case notFound
   }
+
+  /// Something in a recording can make the models fail, or iOS close the app. Trying forever would do it every night.
+  static let maximumAttempts = 3
 
   private let folder: URL
   private let key: SymmetricKey
@@ -75,6 +80,27 @@ public actor LocalLibrary {
       try save(entry)
     }
     index.processed.formUnion(processed)
+    for id in processed { index.attempts[id] = nil }
+    try saveIndex()
+  }
+
+  public func isStuck(_ recording: UUID) -> Bool { index.attempts[recording, default: 0] >= Self.maximumAttempts }
+
+  /// When the person asks to try again.
+  public func forgetAttempts() throws {
+    index.attempts = [:]
+    try saveIndex()
+  }
+
+  /// Written before the work starts, so it also counts when the app is closed in the middle.
+  func beginAttempt(_ recording: UUID) throws {
+    index.attempts[recording, default: 0] += 1
+    try saveIndex()
+  }
+
+  /// For work that was stopped on purpose.
+  func cancelAttempt(_ recording: UUID) throws {
+    index.attempts[recording] = index.attempts[recording].flatMap { $0 > 1 ? $0 - 1 : nil }
     try saveIndex()
   }
 
@@ -112,8 +138,10 @@ public actor LocalLibrary {
   /// Forgets recordings that no longer exist, so the list does not grow forever.
   public func forgetRecordings(except existing: Set<UUID>) throws {
     let kept = index.processed.intersection(existing)
-    guard kept != index.processed else { return }
+    let attempts = index.attempts.filter { existing.contains($0.key) }
+    guard kept != index.processed || attempts != index.attempts else { return }
     index.processed = kept
+    index.attempts = attempts
     try saveIndex()
   }
 

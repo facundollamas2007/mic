@@ -25,6 +25,8 @@ public struct Recognition: Sendable {
   public struct Word: Equatable, Sendable {
     public let text: String
     public let when: Range<Double>
+    /// The text is right but the time is a guess, so who said it is one too.
+    public var isApproximate = false
   }
 
   /// One stretch in which one person was talking. Two can overlap.
@@ -37,6 +39,15 @@ public struct Recognition: Sendable {
   public let activity: [Activity]
   /// A fingerprint of each voice, for the speakers with enough clean speech.
   public let voices: [String: [Float]]
+}
+
+/// For audio in which the words were understood but not located: better a guessed time than losing them.
+enum GuessedTimes {
+  static func words(in text: String, seconds: Double) -> [(text: String, when: Range<Double>)] {
+    let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+    let step = seconds / Double(max(words.count, 1))
+    return words.enumerated().map { ($0.element, (Double($0.offset) * step)..<(Double($0.offset + 1) * step)) }
+  }
 }
 
 /// Audio pieces are fed to the models one after another, without the time between them. This converts back.

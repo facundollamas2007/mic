@@ -272,3 +272,49 @@ def test_audio_is_deleted_only_after_processing(service: Service) -> None:
     assert service.storage.delete_audio(later) == 10
     assert list(service.folder.rglob("*.micseg")) == []
     assert service.storage.missing([UUID(item) for item in ids]) == [], "the phone must not send it again"
+
+
+def erase(service: Service, ids: Sequence[UUID]) -> int:
+    body = {"ids": [str(item) for item in ids]}
+    return service.client.post("/v1/segments/erase", json=body, headers=service.pair()).status_code
+
+
+def test_what_was_deleted_on_the_phone_never_becomes_a_conversation(service: Service) -> None:
+    receive(service, [1, 10])
+    first, second = (item.id for item in service.storage.unprocessed())
+    assert erase(service, [first, uuid4()]) == 204
+    models = Models({1: [("A", "secret")], 10: [("A", "kept")]}, {})
+    Processor(service.storage, service.library, models, models).run(finish=True)
+    assert [item["preview"] for item in titles(service, service.pair())] == ["kept"]
+    assert service.storage.missing([first, second]) == [], "the phone must not send it again"
+
+
+def test_erasing_audio_also_removes_the_conversation_made_with_it(service: Service) -> None:
+    receive(service, [1, 2])
+    first, second = (item.id for item in service.storage.unprocessed())
+    models = Models({1: [("A", "secret")], 2: [("A", "kept")]}, {"A": MINE})
+    processor = Processor(service.storage, service.library, models, models)
+    processor.run(finish=True)
+    assert erase(service, [first]) == 204
+    assert titles(service, service.pair()) == []
+    assert [item.id for item in service.storage.unprocessed()] == [second]
+    processor.run(finish=True)
+    assert [item["preview"] for item in titles(service, service.pair())] == ["kept"]
+
+
+def test_deleting_while_the_models_work_wins(service: Service) -> None:
+    receive(service, [1])
+    [item] = service.storage.unprocessed()
+
+    class Slow(Models):
+        def recognize(self, clip: Clip) -> Recognition:
+            assert erase(service, [item.id]) == 204
+            return super().recognize(clip)
+
+    models = Slow({1: [("A", "secret")]}, {})
+    assert Processor(service.storage, service.library, models, models).run(finish=True) == 0
+    assert titles(service, service.pair()) == []
+
+
+def test_erasing_needs_a_device(service: Service) -> None:
+    assert service.client.post("/v1/segments/erase", json={"ids": []}).status_code == 401

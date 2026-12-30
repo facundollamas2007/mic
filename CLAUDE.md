@@ -11,13 +11,15 @@ User-facing text is in Spanish, formal register. Code, comments and docs are in 
    Builds and installs; the three-day test on a real phone has not started.
 2. Voice detection on the phone (Silero, on the CPU). Only audio with voices is compressed and kept, with two seconds
    before and ten after. Measured on a Mac: 3 s of CPU per hour of audio, against 27 s to compress it.
-3. Pairing with a PC at home and upload while charging. **Written and tested end to end on one Mac** with invented
-   audio; not deployed to the PC, and never tried with the phone.
+3. Pairing with a PC at home and upload once an hour while it answers, charging or not. **Written and tested end to
+   end on one Mac** with invented audio; not deployed to the PC, and never tried with the phone.
 4. Processing on the PC. The logic is written and tested with invented models (`Server/src/mic_server/processing.py`).
-   **Missing: the real `SpeechDetector` and `Recognizer`**, which need the GPU, and a job that runs them.
-   **On the phone too**, when the PC is not found or on demand: `ProcessingCore` (FluidAudio with Cohere Transcribe 2.0
-   Nano, Nemotron 3 Diarization and WeSpeaker) and `ConversationCore`. Logic tested with invented models; the engine
-   compiles but has never run. Missing: measuring it on the phone, then the button, the nightly run and the screens.
+   **Missing: the real `SpeechDetector` and `Recognizer`**, which need the GPU, and a job that runs them after each
+   hourly delivery (`/v1/sent-until`).
+   **On the phone too**, at night while charging when the PC does not answer, or on demand: `ProcessingCore` (FluidAudio
+   with Cohere Transcribe 2.0 Nano, Nemotron 3 Diarization and WeSpeaker) and `ConversationCore`. Logic tested with invented models. The
+   button, the nightly run and the merged list are written; **the engine has never run**. Missing: measuring it on the
+   phone, seeing a real night run, and carrying the names given on the phone over to the PC's version.
 5. Conversations in the app. Screens written and seen on a Mac with invented data. Summaries stay **unconnected to
    any AI**: only the contract (`contract.py`, `Conversations.swift`) and an empty section exist.
 
@@ -57,7 +59,9 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 | Pairing QR: parsing and the local-network-only rule | `SyncCore/PairingLink.swift` |
 | HTTPS to the PC, certificate pinning | `SyncCore/ServerClient.swift` |
 | What is left to send, and sending it | `SyncCore/Uploader.swift` |
+| Rules: hourly sending, what counts as night, whose version of a conversation wins | `SyncCore/ProcessingPlan.swift` |
 | When to send | `App/Sync/SyncController.swift` |
+| When to process on the phone, and stopping in time | `App/Processing/ProcessingController.swift` |
 | Conversations: contract, requests and copy on the phone | `SyncCore/Conversations.swift` |
 | Building conversations on the phone (twin of the server's logic) | `ConversationCore/{Timeline,Attribution,People,LocalProcessor}.swift` |
 | Conversations and voices made on the phone, encrypted | `ConversationCore/LocalLibrary.swift` |
@@ -82,6 +86,10 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
   both together and regenerate `Server/tests/fixtures` (see `StorageTests.swift`).
 - Phone and server build conversations with the same rules. `cases.json` runs in both test suites: change it first.
 - Voice prints only compare within one model, so phone and PC must use the same one (WeSpeaker).
+- Processing must never cost the recording. iOS closes background apps that use too much processor, so on the phone it
+  runs only on screen or inside `BGProcessingTask` with external power. If the app dies in a night run, night runs stay
+  off until the person turns them on again; a conversation that fails three times is left for the PC.
+- `LocalLibrary` keeps every conversation in memory. Fine for months; revisit if the PC is never used.
 - Recordings only go to a computer on the local network that the person confirmed, never to the internet.
 - Time without segments is silence only if `listeningSince` says the phone was listening. Otherwise it is lost audio.
 - It must run every day without being touched. `CheckCaptureIntent` exists for Shortcuts automations: it does nothing

@@ -189,6 +189,29 @@ class Storage:
             "UPDATE segments SET processed_at = ? WHERE id = ?", [(now, str(item)) for item in ids]
         )
 
+    @staticmethod
+    def known(db: sqlite3.Connection, ids: Iterable[UUID]) -> list[UUID]:
+        return [
+            item for item in ids if db.execute("SELECT 1 FROM segments WHERE id = ?", (str(item),)).fetchone()
+        ]
+
+    @staticmethod
+    def process_again(db: sqlite3.Connection, conversation_id: str) -> None:
+        db.execute(
+            "UPDATE segments SET processed_at = NULL WHERE id IN"
+            " (SELECT segment_id FROM conversation_segments WHERE conversation_id = ?)",
+            (conversation_id,),
+        )
+
+    @staticmethod
+    def is_any_erased(db: sqlite3.Connection, ids: Iterable[UUID]) -> bool:
+        return any(
+            db.execute(
+                "SELECT 1 FROM segments WHERE id = ? AND audio_deleted_at IS NOT NULL", (str(item),)
+            ).fetchone()
+            for item in ids
+        )
+
     def delete_audio(self, before: datetime) -> int:
         """Removes old audio that was already processed. The row stays, so the phone never sends it again."""
         with self.database.connect() as db:

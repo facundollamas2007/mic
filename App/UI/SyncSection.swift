@@ -12,7 +12,7 @@ struct SyncSection: View {
         LabeledContent("Computadora", value: server.host)
         LabeledContent("Grabaciones pendientes", value: sync.pending.formatted())
         Text(sync.status.text).foregroundStyle(.secondary)
-        Button("Enviar ahora") { sync.sync(manual: true) }
+        Button("Enviar ahora") { sync.sync(now: true) }
           .disabled(sync.status.isSending)
         Button("Desvincular", role: .destructive) { isUnpairing = true }
           .confirmationDialog("¿Desvincular la computadora?", isPresented: $isUnpairing, titleVisibility: .visible) {
@@ -38,7 +38,7 @@ struct PairingConfirmation: ViewModifier {
       Button("Cancelar", role: .cancel) {}
     } message: { link in
       Text(
-        "Las grabaciones se enviarán a \(link.host) cuando el teléfono se esté cargando y conectado a la red Wi-Fi. "
+        "Las grabaciones se enviarán a \(link.host) una vez por hora, mientras responda en la red Wi-Fi. "
           + "Confirme solo si usted generó este código."
           + (sync.server == nil ? "" : " Reemplazará a la computadora vinculada actualmente."))
     }
@@ -55,11 +55,11 @@ extension SyncController.Status {
   var text: String {
     switch self {
     case .notPaired: "Para vincular una computadora, escanee con la cámara el código QR que esta muestra."
-    case .waitingForCharger: "El envío comenzará cuando el teléfono se esté cargando."
     case .waitingForWiFi: "El envío comenzará cuando haya conexión Wi-Fi."
     case .computerUnreachable: "La computadora no responde. Se volverá a intentar en forma automática."
     case .sending(let progress): "Enviando \(progress.sent) de \(progress.total)."
-    case .upToDate(let date): "Envío completo a las \(date.formatted(date: .omitted, time: .shortened))."
+    case .upToDate(let date):
+      "Último envío a las \(date.formatted(date: .omitted, time: .shortened)). Se realiza una vez por hora."
     case .failed(let message): message
     }
   }

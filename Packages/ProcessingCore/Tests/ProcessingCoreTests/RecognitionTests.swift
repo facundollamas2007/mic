@@ -4,6 +4,13 @@ import Testing
 @testable import ProcessingCore
 
 @Suite struct RecognitionTests {
+  @Test func wordsWithoutTimesAreSpreadInOrder() {
+    let words = GuessedTimes.words(in: "hola  que\ntal ", seconds: 6)
+    #expect(words.map(\.text) == ["hola", "que", "tal"])
+    #expect(words.map(\.when) == [0..<2, 2..<4, 4..<6])
+    #expect(GuessedTimes.words(in: " ", seconds: 6).isEmpty)
+  }
+
   @Test func timesSkipWhatWasNotRecorded() {
     var clock = PieceClock()
     clock.add(offset: 0, seconds: 60)

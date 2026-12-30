@@ -41,6 +41,10 @@ class MissingResponse(BaseModel):
     missing: list[UUID]
 
 
+class EraseRequest(BaseModel):
+    ids: Annotated[list[UUID], Field(max_length=500)]
+
+
 class StoredResponse(BaseModel):
     status: Literal["stored", "already_stored"]
 
@@ -107,6 +111,10 @@ def create_app(settings: Settings, storage: Storage, library: Library) -> FastAP
     @app.post("/v1/segments/missing", dependencies=[Depends(device)])
     def missing(body: MissingRequest) -> MissingResponse:
         return MissingResponse(missing=storage.missing(body.ids))
+
+    @app.post("/v1/segments/erase", dependencies=[Depends(device)], status_code=204)
+    def erase(body: EraseRequest) -> None:
+        library.erase_recordings(body.ids)
 
     @app.put("/v1/segments/{segment_id}")
     async def upload(

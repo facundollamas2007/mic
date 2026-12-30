@@ -4,7 +4,8 @@ import ProcessingCore
 import UIKit
 
 /// Measures what processing costs on this phone: `devicectl ... -- -benchmark 10` takes the last ten minutes with
-/// voices. The result stays on the phone until it is read and deleted from the terminal.
+/// voices. The result has the text that was heard, to judge its quality: it is left out of backups and deleted the next
+/// time the app opens.
 @MainActor
 enum ProcessingBenchmark {
   struct Result: Codable {
@@ -26,6 +27,8 @@ enum ProcessingBenchmark {
 
   static let file = URL.applicationSupportDirectory.appending(path: "benchmark.json")
 
+  static func deleteResult() { try? FileManager.default.removeItem(at: file) }
+
   static func run(minutes: Double, hardware: SpeechEngine.Hardware, store: SegmentStore) async {
     UIApplication.shared.isIdleTimerDisabled = true
     defer { UIApplication.shared.isIdleTimerDisabled = false }
@@ -38,6 +41,10 @@ enum ProcessingBenchmark {
       (result.peakMegabytes, result.leastFreeMegabytes) = memory.read()
       result.thermalState = ProcessInfo.processInfo.thermalState.rawValue
       try? JSONEncoder().encode(result).write(to: file, options: [.atomic, .completeFileProtection])
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      var copy = file
+      try? copy.setResourceValues(values)
     }
     do {
       note("downloading")
@@ -56,11 +63,8 @@ enum ProcessingBenchmark {
         chosen.insert(segment, at: 0)
         seconds += try store.read(segment).duration
       }
-      guard let first = chosen.first, let engine else { throw ProcessingError.modelsUnavailable }
-      let clip = Clip(
-        pieces: chosen.map { segment in
-          .init(offset: segment.startedAt.timeIntervalSince(first.startedAt)) { try store.samples(of: segment) }
-        })
+      guard !chosen.isEmpty, let engine else { throw ProcessingError.modelsUnavailable }
+      let clip = Clip(chosen, in: store)
       result.audioSeconds = seconds
       var heard: Recognition?
       result.recognizeSeconds = try await clock.measure { heard = try await engine.recognize(clip) }.inSeconds

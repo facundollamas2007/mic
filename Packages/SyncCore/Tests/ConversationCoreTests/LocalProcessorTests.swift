@@ -125,9 +125,63 @@ import Testing
     }
     let working = LocalProcessor(
       store: store, library: library, recognize: models([1: [("A", "uno")], 10: [("A", "dos")]]))
-    #expect(try await working.pending(now: later).count == 2)
+    #expect(try await working.backlog(now: later) == .init(ready: 2, stuck: 0))
     #expect(try await working.run(now: later, shouldContinue: { await library.conversations().isEmpty }) == 1)
-    #expect(try await working.pending(now: later).count == 1)
+    #expect(try await working.backlog(now: later).ready == 1)
+  }
+
+  @Test func whatAlwaysFailsStopsBeingTriedAndNeverBlocksTheRest() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    struct Broken: Error {}
+    let (store, library) = try setUp()
+    try await record([1, 10], in: store)
+    let later = day + 3600
+    let first = try #require(try store.segments().first).id
+    let recognize = models([10: [("A", "dos")]])
+    let processor = LocalProcessor(store: store, library: library) { segments in
+      if segments.contains(where: { $0.id == first }) { throw Broken() }
+      return try await recognize(segments)
+    }
+    for _ in 1...3 { await #expect(throws: Broken.self) { try await processor.run(now: later) } }
+    #expect(await library.conversations().map { $0.turns[0].text } == ["dos"])
+    #expect(try await processor.backlog(now: later) == .init(ready: 0, stuck: 1))
+    #expect(try await processor.run(now: later) == 0)
+    // It is still counted after the app is closed and opened.
+    let reopened = try LocalLibrary(folder: folder.appending(path: "library"), key: key)
+    #expect(await reopened.isStuck(first))
+    try await library.forgetAttempts()
+    #expect(try await processor.backlog(now: later) == .init(ready: 1, stuck: 0))
+  }
+
+  @Test func aProblemWithTheModelsDoesNotCondemnTheWholeDay() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    struct Broken: Error {}
+    let (store, library) = try setUp()
+    try await record([1, 10, 20, 30], in: store)
+    let processor = LocalProcessor(store: store, library: library) { _ in throw Broken() }
+    for _ in 1...3 { await #expect(throws: Broken.self) { try await processor.run(now: day + 3600) } }
+    #expect(try await processor.backlog(now: day + 3600) == .init(ready: 2, stuck: 2))
+  }
+
+  @Test func stoppingOnPurposeIsNotAFailure() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (store, library) = try setUp()
+    try await record([1], in: store)
+    let later = day + 3600
+    let processor = LocalProcessor(store: store, library: library) { _ in throw CancellationError() }
+    for _ in 1...4 { await #expect(throws: CancellationError.self) { try await processor.run(now: later) } }
+    #expect(try await processor.backlog(now: later) == .init(ready: 1, stuck: 0))
+  }
+
+  @Test func whatTheComputerHasIsNotDoneHere() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (store, library) = try setUp()
+    try await record([1, 10], in: store)
+    let sent: Set = [try #require(try store.segments().first).id]
+    let processor = LocalProcessor(
+      store: store, library: library, recognize: models([1: [("A", "uno")], 10: [("A", "dos")]]))
+    #expect(try await processor.run(skipping: sent, now: day + 3600) == 1)
+    #expect(await library.conversations().map { $0.turns[0].text } == ["dos"])
   }
 
   @Test func namingAVoiceOnceNamesItEverywhereAndSurvivesARestart() async throws {

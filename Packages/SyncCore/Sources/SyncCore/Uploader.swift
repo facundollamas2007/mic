@@ -13,14 +13,23 @@ public actor Uploader {
 
   private let store: SegmentStore
   private let ledger: URL
-  private var confirmed: Set<UUID>
+  private let erasures: URL
+  /// Recordings the PC already has.
+  public private(set) var confirmed: Set<UUID>
+  /// Recordings of deleted conversations that the PC may have and must erase.
+  private var toErase: Set<UUID>
 
   /// `ledger` remembers what the PC confirmed, so each run asks only about the rest.
   public init(store: SegmentStore, ledger: URL) {
     self.store = store
     self.ledger = ledger
-    let data = try? Data(contentsOf: ledger)
-    confirmed = data.flatMap { try? JSONDecoder().decode(Set<UUID>.self, from: $0) } ?? []
+    erasures = ledger.deletingLastPathComponent().appending(path: "erasures.json")
+    confirmed = Self.read(ledger)
+    toErase = Self.read(erasures)
+  }
+
+  private static func read(_ url: URL) -> Set<UUID> {
+    (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Set<UUID>.self, from: $0) } ?? []
   }
 
   public func pendingCount() throws -> Int { try pending().count }
@@ -28,16 +37,25 @@ public actor Uploader {
   /// Forget confirmations, because a newly paired PC has nothing.
   public func reset() throws {
     confirmed = []
+    toErase = []
     try save()
+    try saveErasures()
   }
 
-  /// `shouldContinue` is asked before each recording, so unplugging the phone stops the run cleanly.
+  /// The PC may be off now, so this is remembered and done first in the next run.
+  public func erase(_ recordings: Set<UUID>) throws {
+    toErase.formUnion(recordings)
+    try saveErasures()
+  }
+
+  /// `shouldContinue` is asked before each recording, so leaving the network stops the run cleanly.
   public func run(
     with client: ServerClient, shouldContinue: @Sendable () async -> Bool = { true },
     onProgress: @Sendable (Progress) async -> Void = { _ in }
   ) async throws {
     // Segments newer than this may still be open, so they are not known to be all here.
     let moment = Date.now - SegmentStore.openLimit
+    try await sendErasures(with: client)
     let segments = try pending()
     var sent = 0
     for start in stride(from: 0, to: segments.count, by: Self.batch) {
@@ -62,6 +80,17 @@ public actor Uploader {
     }
     try await client.reportSent(until: moment)
   }
+
+  private func sendErasures(with client: ServerClient) async throws {
+    while !toErase.isEmpty {
+      let group = Array(toErase.prefix(Self.batch))
+      try await client.erase(group)
+      toErase.subtract(group)
+      try saveErasures()
+    }
+  }
+
+  private func saveErasures() throws { try JSONEncoder().encode(toErase).write(to: erasures, options: .atomic) }
 
   private func pending() throws -> [StoredSegment] {
     try store.finishedSegments().filter { !confirmed.contains($0.id) }

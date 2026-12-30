@@ -5,9 +5,10 @@ import Observation
 import SyncCore
 import UIKit
 
-/// Decides when recordings travel to the paired PC: on WiFi, while charging, or when the person asks.
+/// Sends recordings to the paired PC once an hour while it answers, or when the person asks.
 ///
-/// Uploads run inside the app instead of in a system background session because the app is already awake
+/// The phone is awake all day because it records, and an hour of voices is a few megabytes over WiFi, so this does not
+/// wait for the charger. Uploads run inside the app instead of in a system background session because the app is already awake
 /// all day while it records. If recording is paused, sending waits until the app is opened.
 @MainActor
 @Observable
@@ -16,7 +17,6 @@ final class SyncController {
 
   enum Status: Equatable {
     case notPaired
-    case waitingForCharger
     case waitingForWiFi
     case computerUnreachable
     case sending(Uploader.Progress)
@@ -31,6 +31,8 @@ final class SyncController {
   var proposal: PairingLink?
 
   private static let account = "home-server-v1"
+  private static let lastKey = "lastSending"
+  /// How often it checks whether an hour has passed, or whether a computer that did not answer is back.
   private static let interval: Duration = .seconds(600)
 
   @ObservationIgnored private var uploader: Uploader?
@@ -51,7 +53,7 @@ final class SyncController {
     await refresh()
   }
 
-  /// For reading conversations, which needs neither charger nor WiFi rules: it only reaches the local network.
+  /// For reading conversations, which does not follow the sending rules: it only reaches the local network.
   var client: ServerClient? { server.flatMap { try? ServerClient($0) } }
 
   // MARK: - Pairing
@@ -76,6 +78,7 @@ final class SyncController {
       try DeviceKeychain.delete(Self.account)
       try DeviceKeychain.add(try JSONEncoder().encode(paired), as: Self.account)
       try await uploader.reset()
+      lastSent = nil
       server = paired
       await refresh()
       sync()
@@ -102,18 +105,25 @@ final class SyncController {
     if server == nil, case .failed = status { return }
     if server == nil {
       status = .notPaired
-    } else if run == nil, let reason = waitingReason(manual: false) {
-      status = reason
+    } else if run == nil {
+      showWaiting()
     }
   }
 
-  /// `manual` skips the charger, never the WiFi.
-  func sync(manual: Bool = false) {
+  /// Recordings the computer already has. Without a paired computer there is nobody to process them.
+  func sentRecordings() async -> Set<UUID> { server == nil ? [] : await uploader?.confirmed ?? [] }
+
+  /// For a conversation deleted on the phone, whose audio the computer may already have.
+  func eraseFromComputer(_ recordings: Set<UUID>) async throws {
+    guard server != nil, !recordings.isEmpty else { return }
+    try await uploader?.erase(recordings)
+    sync(now: true)
+  }
+
+  /// `now` does not wait for the hour, but never skips the WiFi.
+  func sync(now: Bool = false) {
     guard let server, let uploader, run == nil else { return }
-    if let reason = waitingReason(manual: manual) {
-      status = reason
-      return
-    }
+    guard isOnWiFi, now || ProcessingPlan.isSendingDue(last: lastSent) else { return showWaiting() }
     run = Task {
       defer { run = nil }
       do {
@@ -121,11 +131,35 @@ final class SyncController {
         guard await client.isReachable() else { throw SyncError.unreachable }
         try await uploader.run(
           with: client,
-          shouldContinue: { await self.waitingReason(manual: manual) == nil && !Task.isCancelled },
+          shouldContinue: { await self.isOnWiFi && !Task.isCancelled },
           onProgress: { await self.show($0) })
-        status = waitingReason(manual: manual) ?? .upToDate(.now)
+        if isOnWiFi, !Task.isCancelled { lastSent = .now }
+        showWaiting()
       } catch is CancellationError {} catch { report(error) }
       pending = (try? await uploader.pendingCount()) ?? pending
+    }
+  }
+
+  /// False if the computer did not answer, so someone else has to do its work.
+  func sendAndWait() async -> Bool {
+    let start = Date.now
+    // One already going may have started before the last recordings were finished.
+    await run?.value
+    sync(now: true)
+    await run?.value
+    return lastSent.map { $0 >= start } ?? false
+  }
+
+  private var lastSent: Date? {
+    get { UserDefaults.standard.object(forKey: Self.lastKey) as? Date }
+    set { UserDefaults.standard.set(newValue, forKey: Self.lastKey) }
+  }
+
+  private func showWaiting() {
+    if !isOnWiFi {
+      status = .waitingForWiFi
+    } else if let lastSent, !ProcessingPlan.isSendingDue(last: lastSent) {
+      status = .upToDate(lastSent)
     }
   }
 
@@ -139,12 +173,6 @@ final class SyncController {
     await run?.value
   }
 
-  private func waitingReason(manual: Bool) -> Status? {
-    if !isOnWiFi { return .waitingForWiFi }
-    let battery = UIDevice.current.batteryState
-    return manual || battery == .charging || battery == .full ? nil : .waitingForCharger
-  }
-
   private func observe() {
     network.pathUpdateHandler = { [weak self] path in
       let connected = path.status == .satisfied
@@ -154,11 +182,6 @@ final class SyncController {
       }
     }
     network.start(queue: .main)
-    NotificationCenter.default.addObserver(
-      forName: UIDevice.batteryStateDidChangeNotification, object: nil, queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.sync() }
-    }
     Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: Self.interval, tolerance: .seconds(60))

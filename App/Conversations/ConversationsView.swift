@@ -3,6 +3,7 @@ import SyncCore
 
 struct ConversationsView: View {
   @Environment(ConversationsController.self) private var library
+  @Environment(ProcessingController.self) private var processing
 
   private var days: [(day: Date, items: [ConversationSummary])] {
     Dictionary(grouping: library.summaries) { Calendar.current.startOfDay(for: $0.startedAt) }
@@ -12,27 +13,36 @@ struct ConversationsView: View {
 
   var body: some View {
     NavigationStack {
-      List(days, id: \.day) { day, items in
-        Section(day.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
-          NavigationLink(value: day) { Label("Resumen del día", systemImage: "calendar.day.timeline.left") }
-          ForEach(items) { item in
-            NavigationLink(value: item.id) { ConversationRow(summary: item) }
+      List {
+        ProcessingSection()
+        ForEach(days, id: \.day) { day, items in
+          Section(day.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
+            NavigationLink(value: day) { Label("Resumen del día", systemImage: "calendar.day.timeline.left") }
+            ForEach(items) { item in
+              NavigationLink(value: item.id) { ConversationRow(summary: item) }
+            }
           }
         }
-      }
-      .overlay {
         if library.summaries.isEmpty {
           ContentUnavailableView(
             "No hay conversaciones", systemImage: "text.bubble",
-            description: Text("Aparecerán aquí cuando la computadora vinculada procese las grabaciones."))
+            description: Text("Aparecerán aquí cuando se procesen las grabaciones."))
         }
       }
       .navigationTitle("Conversaciones")
       .navigationDestination(for: UUID.self) { ConversationView(id: $0) }
       .navigationDestination(for: Date.self) { DayView(day: $0) }
-      .refreshable { await library.load() }
-      .task { await library.load() }
+      .refreshable { await reload() }
+      .task { await reload() }
+      .onChange(of: processing.status) { Task { await library.loadFromPhone() } }
     }
+  }
+}
+
+extension ConversationsView {
+  private func reload() async {
+    await library.load()
+    await processing.refresh()
   }
 }
 

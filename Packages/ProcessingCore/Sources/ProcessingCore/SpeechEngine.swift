@@ -15,6 +15,8 @@ public actor SpeechEngine {
   private static let rate = 16_000.0
   /// Audio given to the transcriber at once.
   private static let transcriptionSeconds = 120.0
+  /// About what the model hears in one go. Shorter audio gains nothing from being cut again.
+  private static let shortSeconds = 35.0
   private static let speakerNames = ["A", "B", "C", "D", "E", "F", "G", "H"]
 
   private let transcriber = CoherePipeline()
@@ -106,6 +108,23 @@ public actor SpeechEngine {
     let language: CohereAsrConfig.Language? = Double(samples.count) / Self.rate < 8 ? .spanish : nil
     let result = try await transcriber.transcribeLong(
       audio: samples, models: models, language: language, chunking: .pauseAligned(), skipSilentWindows: true)
+    if result.alignmentError != nil || result.cappedWindows > 0 {
+      let seconds = Double(samples.count) / Self.rate
+      if seconds > Self.shortSeconds {
+        // Repeated in halves, so that only the stretch with the problem is affected.
+        let cut = QuietCut.index(in: Array(samples[..<(samples.count * 2 / 3)]), search: samples.count / 3)
+        let rest = Array(samples[cut...])
+        return try await transcribe(Array(samples[..<cut]), start: start, clock: clock)
+          + transcribe(rest, start: start + Double(cut) / Self.rate, clock: clock)
+      }
+      if result.alignmentError != nil {
+        return GuessedTimes.words(in: result.text, seconds: seconds).map { word in
+          let begin = clock.clipTime(start + word.when.lowerBound)
+          return Recognition.Word(
+            text: word.text, when: begin..<(begin + word.when.upperBound - word.when.lowerBound), isApproximate: true)
+        }
+      }
+    }
     return (result.wordTimings ?? []).map { word in
       let begin = clock.clipTime(start + word.startTime)
       return Recognition.Word(

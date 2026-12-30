@@ -22,13 +22,20 @@ how much of the day was really captured.
 - **Dead man's notice.** A local notification is scheduled ahead and pushed back while recording works, so it appears if
   the app dies.
 
-Recordings are deleted from the phone after seven days. The app has no account, no cloud and no third-party
-packages; the bundled Silero VAD model is MIT licensed.
+Recordings are deleted from the phone after seven days. The app has no account and no cloud. Its only third-party
+package is [FluidAudio](https://github.com/FluidInference/FluidAudio), which runs the speech models on the phone; the
+bundled Silero VAD model is MIT licensed.
+
+## Processing on the phone
+
+When the paired computer does not answer, the phone transcribes, separates speakers and builds the conversations itself:
+at night while charging, or at any time with a button. The models (634 MB, pinned by SHA-256) are the only thing it
+downloads. Recordings and results stay on the phone, encrypted. Not yet measured on a real phone.
 
 ## Sending recordings home
 
 `Server/` is a small service for a computer on the same network. The computer shows a single-use QR, the phone scans it
-and asks for confirmation, and from then on it sends finished recordings over TLS while charging. The phone accepts only
+and asks for confirmation, and from then on it sends finished recordings over TLS once an hour while the PC answers. The phone accepts only
 the certificate it saw when pairing and only local addresses. Tested end to end on one Mac, not in daily use yet.
 
 ```sh
