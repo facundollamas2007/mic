@@ -59,7 +59,8 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 | Conversations: loading, naming, deleting | `App/Conversations/ConversationsController.swift` |
 | Server: splitting the day, who said what, matching voices | `timeline.py`, `attribution.py`, `people.py` |
 | Server: API, format, storage, secrets, settings, errors | `Server/src/mic_server/*.py`, one module each |
-| Audio session and microphone | `App/Capture/MicrophoneEngine.swift` |
+| Audio session and microphone | `App/Capture/MicrophoneEngine.swift`, `AudioQueueSource.swift` |
+| Alternative ways to open it, only to compare power | `App/Capture/AudioSetup.swift`, `CaptureSessionSource.swift` |
 | Running the recorder | `App/Capture/CaptureController.swift` |
 | Notifications | `App/Capture/CaptureNotices.swift` |
 | User-facing texts and formats | `App/UI/CaptureTexts.swift` |
@@ -77,6 +78,10 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
   while recording works and brings the app to the front only if iOS closed it.
 - A pause chosen by the person is never undone automatically.
 - iOS cannot start the microphone from the background; resuming after an interruption is the only exception.
+- Record through the audio queue, not `AVAudioEngine`: the engine stops on every route change (a car connecting) and iOS
+  refused to start it again in the background. That silenced the first real evening of recording twice.
+- When something stops the recording, read the `system` entries of the journal: they have the exact error codes.
+- Power measured with Xcode attached keeps the processor awake. It compares setups; it is not the real daily cost.
 - Use the iOS 27 session notifications (`didBecomeInactive`, `resumptionRecommendation`), not the deprecated
   `interruptionNotification`.
 - The signing team and the device live in `Scripts/local.env`, which is ignored by git.
