@@ -81,6 +81,8 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 - iOS cannot start the microphone from the background; resuming after an interruption is the only exception.
 - Record through the audio queue, not `AVAudioEngine`: the engine stops on every route change (a car connecting) and iOS
   refused to start it again in the background. That silenced the first real evening of recording twice.
+- After a route change iOS can stop the queue without any notice and suspend the app seconds later. That is why every
+  route change asks for background time and checks that audio keeps arriving.
 - When something stops the recording, read the `system` entries of the journal: they have the exact error codes.
 - Power measured with Xcode attached keeps the processor awake. It compares setups; it is not the real daily cost.
 - Use the iOS 27 session notifications (`didBecomeInactive`, `resumptionRecommendation`), not the deprecated
