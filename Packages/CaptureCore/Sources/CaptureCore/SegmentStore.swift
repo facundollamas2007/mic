@@ -74,6 +74,15 @@ public struct SegmentStore: Sendable {
     return try wrapper.unwrap(header.wrappedKey, segment: header.id).withUnsafeBytes { Data($0) }
   }
 
+  /// The recorded audio, at 16 kHz mono.
+  public func samples(of segment: StoredSegment) throws -> [Float] {
+    let packets = try read(segment).packets
+    guard !packets.isEmpty else { return [] }
+    let buffer = try OpusDecoder().decode(packets)
+    guard let channel = buffer.floatChannelData?[0] else { return [] }
+    return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+  }
+
   @discardableResult
   public func deleteSegments(before date: Date) throws -> Int {
     let expired = try segments().filter { $0.startedAt < date }

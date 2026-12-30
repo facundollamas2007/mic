@@ -18,6 +18,8 @@ packages:
     path: Packages/CaptureCore
   SyncCore:
     path: Packages/SyncCore
+  ProcessingCore:
+    path: Packages/ProcessingCore
 targets:
   Mic:
     type: application
@@ -27,6 +29,7 @@ targets:
     dependencies:
       - package: CaptureCore
       - package: SyncCore
+      - package: ProcessingCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.facundollamas.mic

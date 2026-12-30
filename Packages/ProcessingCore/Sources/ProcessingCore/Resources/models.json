@@ -1,0 +1,296 @@
+[
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/alignment_tokenizer.json",
+    "path": "transcriber/alignment_tokenizer.json",
+    "bytes": 1639617,
+    "sha256": "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_alignment_head.mlmodelc/analytics/coremldata.bin",
+    "path": "transcriber/cohere_alignment_head.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "80194757ad5bf93ade57a102ee9c1dd9af4537eb0d7090d47fcd88b0c2100f4f"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_alignment_head.mlmodelc/coremldata.bin",
+    "path": "transcriber/cohere_alignment_head.mlmodelc/coremldata.bin",
+    "bytes": 738,
+    "sha256": "3477c0b78200a83872070a506e9dd0ab75118866750d23a3dccd5e35e4960abe"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_alignment_head.mlmodelc/metadata.json",
+    "path": "transcriber/cohere_alignment_head.mlmodelc/metadata.json",
+    "bytes": 3485,
+    "sha256": "55194e468d8359eb432a81b07a4cabe459aeaac8b75d777457e10eb862c206b3"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_alignment_head.mlmodelc/model.mil",
+    "path": "transcriber/cohere_alignment_head.mlmodelc/model.mil",
+    "bytes": 55308,
+    "sha256": "7574ddbac4741b9bcd635998a5f2f1111e0d191db3e5e971de5c6fc900e54561"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_alignment_head.mlmodelc/weights/weight.bin",
+    "path": "transcriber/cohere_alignment_head.mlmodelc/weights/weight.bin",
+    "bytes": 53796416,
+    "sha256": "f7d7d7f7b0554a406c1955d85b8a018df8e9460b08c18aae1d60f19a93540f2e"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_cross_kv.mlmodelc/analytics/coremldata.bin",
+    "path": "transcriber/cohere_cross_kv.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "d0a57fa09e967b8dc6cf4c7eee3f18573851e5fad59f88ec8d9342c87e544393"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_cross_kv.mlmodelc/coremldata.bin",
+    "path": "transcriber/cohere_cross_kv.mlmodelc/coremldata.bin",
+    "bytes": 708,
+    "sha256": "31d91870cebca71a254aaac74d610a9bfb5255a69e35314b0c4acaf1979fdf56"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_cross_kv.mlmodelc/metadata.json",
+    "path": "transcriber/cohere_cross_kv.mlmodelc/metadata.json",
+    "bytes": 4245,
+    "sha256": "1a6b24a3e0a9061e104950c7cb67f4aba648f8318973b8477b7ed9abc6392bff"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_cross_kv.mlmodelc/model.mil",
+    "path": "transcriber/cohere_cross_kv.mlmodelc/model.mil",
+    "bytes": 22127,
+    "sha256": "3da561cffc85ae35d080fd3183a937de2d68f98b15a1b5904d47cc5bb928ed9f"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_cross_kv.mlmodelc/weights/weight.bin",
+    "path": "transcriber/cohere_cross_kv.mlmodelc/weights/weight.bin",
+    "bytes": 16781184,
+    "sha256": "9bb78b81803bcbf2e4d194dfebf2e84a96359fc56d94404bab3a80b661d328d7"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_decoder_cache_external_v5_int8.mlmodelc/analytics/coremldata.bin",
+    "path": "transcriber/cohere_decoder_cache_external_v5_int8.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "d2db31cba9f1bce69328b494634b0e600c0d3edd6839821d4a143357711fafd3"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_decoder_cache_external_v5_int8.mlmodelc/coremldata.bin",
+    "path": "transcriber/cohere_decoder_cache_external_v5_int8.mlmodelc/coremldata.bin",
+    "bytes": 1351,
+    "sha256": "a9135d4ea66cc3b0458b91426fd82e574e973ce25ffeb974c14db90043fe8725"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_decoder_cache_external_v5_int8.mlmodelc/metadata.json",
+    "path": "transcriber/cohere_decoder_cache_external_v5_int8.mlmodelc/metadata.json",
+    "bytes": 11006,
+    "sha256": "2b476dae224f26b5ce2b997e81d6426283435165667e347132ac453c19870395"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_decoder_cache_external_v5_int8.mlmodelc/model.mil",
+    "path": "transcriber/cohere_decoder_cache_external_v5_int8.mlmodelc/model.mil",
+    "bytes": 186523,
+    "sha256": "96d840cbd1117078d602cf2b6015b641f9369322c4acd78f0f2d3f693aed0f86"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_decoder_cache_external_v5_int8.mlmodelc/weights/weight.bin",
+    "path": "transcriber/cohere_decoder_cache_external_v5_int8.mlmodelc/weights/weight.bin",
+    "bytes": 75859328,
+    "sha256": "1151b9245a6a68e1fd2479805e6032943ba20e9903d53ec54442602010cf728b"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_encoder_v3.mlmodelc/analytics/coremldata.bin",
+    "path": "transcriber/cohere_encoder_v3.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "c467108ec9242bedfdc18019cd433fd7af1aeaeee579b1ca7282f7cb78cc0287"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_encoder_v3.mlmodelc/coremldata.bin",
+    "path": "transcriber/cohere_encoder_v3.mlmodelc/coremldata.bin",
+    "bytes": 758,
+    "sha256": "a8a91233101c67e7cf5b20651960075b78cb84ddfefe5ddcbf2ff364c1505192"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_encoder_v3.mlmodelc/metadata.json",
+    "path": "transcriber/cohere_encoder_v3.mlmodelc/metadata.json",
+    "bytes": 3600,
+    "sha256": "35483b73da322692e7900ed793e8aa8430a89da6bc436f021fee4d32a2e4a5ab"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_encoder_v3.mlmodelc/model.mil",
+    "path": "transcriber/cohere_encoder_v3.mlmodelc/model.mil",
+    "bytes": 1276775,
+    "sha256": "f3e39a468d1056b3aaab655dc1d4a56fc51052c50f5ca75c647e4e72e7b1461a"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/cohere_encoder_v3.mlmodelc/weights/weight.bin",
+    "path": "transcriber/cohere_encoder_v3.mlmodelc/weights/weight.bin",
+    "bytes": 359977728,
+    "sha256": "6c7432dab450c7ada136c3b7efaceaac68cbddfba32c0cf664b07e79c8229475"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml/resolve/e7abe35295a4d6e7cea3d8c81655f7223f10b31f/q8/vocab.json",
+    "path": "transcriber/vocab.json",
+    "bytes": 322131,
+    "sha256": "43439bf10b6818ed8df748a119abd0c8bd8d4d783baf5fa470d3a16903311076"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/learnable_sil_emb.bin",
+    "path": "speakers/learnable_sil_emb.bin",
+    "bytes": 2048,
+    "sha256": "d4417b3c0eabdf7c47032fac2b5b5a7ee83d819a6ddda8fd8eaf74e2b5cc4ac7"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/pre_encode_proj_t.bin",
+    "path": "speakers/pre_encode_proj_t.bin",
+    "bytes": 2097152,
+    "sha256": "eb15b89e7af9813331a7d8db02e83e30bf97463d272c748e72086bafd4e81c60"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/analytics/coremldata.bin",
+    "path": "speakers/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "9522ac23edf90deb9bc4d3ef97ca435a90df499d346c4806351784b5a8decb60"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/coremldata.bin",
+    "path": "speakers/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/coremldata.bin",
+    "bytes": 605,
+    "sha256": "777c6c6240baef5973b99b6984e9bb3a1f6a4812de28d3c65317be8911491421"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/model.mil",
+    "path": "speakers/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/model.mil",
+    "bytes": 759134,
+    "sha256": "fdc429dae043fd0e10c9c91408a6002df6b90c71ef5c30877c56f7796abb6c53"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/nemotron-3-diarization-coreml/resolve/25a90f97f254428d4b30374b76af9c74fdee8327/split/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/weights/weight.bin",
+    "path": "speakers/Nemotron3Diarizer_c128_split_w8a8.mlmodelc/weights/weight.bin",
+    "bytes": 99249792,
+    "sha256": "9a4c5de6ba011560713206b76c357d99ee596d1f1a58c66368b82834f9e12f95"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Embedding.mlmodelc/analytics/coremldata.bin",
+    "path": "voices/Embedding.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "8d6706436639b53830b4dbe8aaf9c9a843f7f582d63e16f3cb8bb7c6ccd58682"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Embedding.mlmodelc/coremldata.bin",
+    "path": "voices/Embedding.mlmodelc/coremldata.bin",
+    "bytes": 704,
+    "sha256": "4a705bac27d151d9642f37609296042a15602a42253039e0921dc9e75da7e004"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Embedding.mlmodelc/metadata.json",
+    "path": "voices/Embedding.mlmodelc/metadata.json",
+    "bytes": 2818,
+    "sha256": "1854371eb6b438fb8aeac96afb45c999af7902581c06afdfcd7ff3cb1ce66be5"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Embedding.mlmodelc/model.mil",
+    "path": "voices/Embedding.mlmodelc/model.mil",
+    "bytes": 78432,
+    "sha256": "22fa958aef72a561c21f874a07cbdcd30fdf40ee961c0bc2fb67c119273b46d3"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Embedding.mlmodelc/weights/weight.bin",
+    "path": "voices/Embedding.mlmodelc/weights/weight.bin",
+    "bytes": 13412288,
+    "sha256": "99356b2985b8d43880a657024d941d450b38820451ccff903f76ed4e52d1868b"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/FBank.mlmodelc/analytics/coremldata.bin",
+    "path": "voices/FBank.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "0e8bd3a8b82ac123580989f490e4d9245127c535857630b543311268accc3f0a"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/FBank.mlmodelc/coremldata.bin",
+    "path": "voices/FBank.mlmodelc/coremldata.bin",
+    "bytes": 853,
+    "sha256": "57ac436bb0671cbb5527a339134d695f752eb77f7a18966b93c6835335595759"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/FBank.mlmodelc/metadata.json",
+    "path": "voices/FBank.mlmodelc/metadata.json",
+    "bytes": 3409,
+    "sha256": "2623785f5d186893b82d01e84aa33a7704ef763c3309e02055f22dc9d871ce9a"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/FBank.mlmodelc/model.mil",
+    "path": "voices/FBank.mlmodelc/model.mil",
+    "bytes": 15667,
+    "sha256": "27aaeb21569e81bdbe2eef87789f50a37cfea800039bd134448a9417de2f30ed"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/FBank.mlmodelc/weights/weight.bin",
+    "path": "voices/FBank.mlmodelc/weights/weight.bin",
+    "bytes": 1776896,
+    "sha256": "9e83fdd3ea78064b078069e4d9141603c61c47a27fd19e7e3142ff7476f8db36"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/PldaRho.mlmodelc/analytics/coremldata.bin",
+    "path": "voices/PldaRho.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "8940ea6044dbcbefa22da8cc41e0b485e1fb5ed89aecaf37c6e0c483a97ddcd7"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/PldaRho.mlmodelc/coremldata.bin",
+    "path": "voices/PldaRho.mlmodelc/coremldata.bin",
+    "bytes": 763,
+    "sha256": "4d9741477f721c79b09fcdfe455110c4b7d4272e2de3496bf1729d966d3ee418"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/PldaRho.mlmodelc/metadata.json",
+    "path": "voices/PldaRho.mlmodelc/metadata.json",
+    "bytes": 2749,
+    "sha256": "b314cf25a93e46b4076883a6f5a2f8848b73c3851bd9d36074d067f35a1c7945"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/PldaRho.mlmodelc/model.mil",
+    "path": "voices/PldaRho.mlmodelc/model.mil",
+    "bytes": 7613,
+    "sha256": "83aee2e5310d19b5f202aea97d07a0e12102556d1b32ef3ed08b36f7f9725041"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/PldaRho.mlmodelc/weights/weight.bin",
+    "path": "voices/PldaRho.mlmodelc/weights/weight.bin",
+    "bytes": 200192,
+    "sha256": "80f7d229202636d372428c90596f11a91545f07da77259f07153aaf225914a36"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Segmentation.mlmodelc/analytics/coremldata.bin",
+    "path": "voices/Segmentation.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "64265f8e7ad41a5f68d630c15288c2499cca5892ad49e20096819cdeac004cdb"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Segmentation.mlmodelc/coremldata.bin",
+    "path": "voices/Segmentation.mlmodelc/coremldata.bin",
+    "bytes": 812,
+    "sha256": "ea51481b8bd3e496ad3cf16f066ddaa37f20e8772eaac76b3393c28de20e06bc"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Segmentation.mlmodelc/metadata.json",
+    "path": "voices/Segmentation.mlmodelc/metadata.json",
+    "bytes": 3410,
+    "sha256": "88dbf0b07208fe142e1729c2b4c974ad3599fcb2ae5d5f18fce782b225384124"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Segmentation.mlmodelc/model.mil",
+    "path": "voices/Segmentation.mlmodelc/model.mil",
+    "bytes": 43063,
+    "sha256": "d37e4ce30b406a6b34f765f769b9baed3178cc0c2b2e299c641daa43a052dd3f"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/Segmentation.mlmodelc/weights/weight.bin",
+    "path": "voices/Segmentation.mlmodelc/weights/weight.bin",
+    "bytes": 5959360,
+    "sha256": "c3189a64946c75bc24fcb98afe89ad78c52bdbadfdf65e857fb1b81e2cc9fbb2"
+  },
+  {
+    "url": "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/plda-parameters.json",
+    "path": "voices/plda-parameters.json",
+    "bytes": 89416,
+    "sha256": "38ee28d4269c076cef254ee760bbd811f0738a92e0f01f9699ad372828c5de8f"
+  }
+]

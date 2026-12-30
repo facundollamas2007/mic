@@ -1,3 +1,4 @@
+import ProcessingCore
 import SwiftUI
 
 @main
@@ -20,6 +21,11 @@ struct MicApp: App {
           ExportedAudio.deleteAll()
           await controller.launch()
           await sync.launch(store: controller.store)
+          let minutes = UserDefaults.standard.double(forKey: "benchmark")
+          if minutes > 0, let store = controller.store {
+            let hardware = UserDefaults.standard.string(forKey: "hardware").flatMap(SpeechEngine.Hardware.init)
+            await ProcessingBenchmark.run(minutes: minutes, hardware: hardware ?? .neuralEngine, store: store)
+          }
           // Only from a terminal: `devicectl device process launch ... -- -comparePower engine,measurement`
           if let names = UserDefaults.standard.string(forKey: "comparePower") {
             await controller.comparePower(names.split(separator: ",").compactMap { AudioSetup(rawValue: String($0)) })
