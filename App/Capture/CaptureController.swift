@@ -27,6 +27,7 @@ final class CaptureController {
   @ObservationIgnored private let notices = CaptureNotices()
   @ObservationIgnored private var storage: Storage?
   @ObservationIgnored private var hasLaunched = false
+  @ObservationIgnored private var verification: Task<Void, Never>?
   @ObservationIgnored private var extraTime = UIBackgroundTaskIdentifier.invalid
   @ObservationIgnored private var lastPower = ProcessPower.current()
   @ObservationIgnored private var consumer: Task<Void, Never>?
@@ -224,6 +225,21 @@ final class CaptureController {
     extraTime = .invalid
   }
 
+  /// A route change can silence the microphone without an error, and iOS then suspends the app before the usual
+  /// checks notice. Stay awake until audio is known to be arriving.
+  private func verifyInput() {
+    askForTime()
+    verification?.cancel()
+    verification = Task { [weak self] in
+      for _ in 0..<4 {
+        try? await Task.sleep(for: .seconds(2))
+        guard !Task.isCancelled, let self, let pipeline = self.storage?.pipeline else { return }
+        if let verdict = await pipeline.tick() { self.apply(verdict) }
+      }
+      if self?.phase == .recording { self?.giveBackTime() }
+    }
+  }
+
   private func note(_ text: String) {
     let isInFront = UIApplication.shared.applicationState == .active
     record(JournalEntry(date: .now, kind: .system, detail: "\(text) (\(isInFront ? "front" : "background"))"))
@@ -343,6 +359,11 @@ final class CaptureController {
   // MARK: - System events
 
   private func observeSystem() {
+    microphone.onUnexpectedStop = { [weak self] in
+      self?.note("the microphone stopped by itself")
+      self?.askForTime()
+      self?.send(.inputLost(.stalledInput))
+    }
     // iOS 27 lifecycle notifications. The older interruption notification can miss its "ended" half.
     let session = AVAudioSession.sharedInstance()
     sessionObservers = [
@@ -366,6 +387,7 @@ final class CaptureController {
       MainActor.assumeIsolated {
         guard let self, self.phase.isWanted else { return }
         self.note("route changed, reason \(reason): \(self.microphone.routeDescription)")
+        self.verifyInput()
       }
     }
   }

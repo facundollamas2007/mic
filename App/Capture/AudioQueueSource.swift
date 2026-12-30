@@ -11,11 +11,18 @@ final class AudioQueueSource {
   private static let bufferCount = 3
 
   private var queue: AudioQueueRef?
+  private let onStop: Unmanaged<StopHandler>
+
+  private final class StopHandler: Sendable {
+    let handle: @Sendable () -> Void
+    init(_ handle: @escaping @Sendable () -> Void) { self.handle = handle }
+  }
 
   init(
-    sampleRate: Double, bufferSeconds: Double,
+    sampleRate: Double, bufferSeconds: Double, onUnexpectedStop: @escaping @Sendable () -> Void,
     deliver: @escaping @Sendable (AVReadOnlyAudioPCMBuffer, AVAudioTime) -> Void
   ) throws {
+    onStop = .passRetained(StopHandler(onUnexpectedStop))
     guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
       throw MicrophoneError.unavailable
     }
@@ -44,17 +51,32 @@ final class AudioQueueSource {
     }
   }
 
-  deinit { stop() }
+  deinit {
+    stop()
+    onStop.release()
+  }
 
   func start() throws {
     guard let queue else { throw MicrophoneError.unavailable }
     try check(AudioQueueStart(queue, nil))
+    // iOS can stop a queue without any other notice, as when a car disconnects, and then suspends the app.
+    try check(
+      AudioQueueAddPropertyListener(queue, kAudioQueueProperty_IsRunning, Self.runningChanged, onStop.toOpaque()))
   }
 
   func stop() {
     guard let queue else { return }
+    AudioQueueRemovePropertyListener(queue, kAudioQueueProperty_IsRunning, Self.runningChanged, onStop.toOpaque())
     AudioQueueDispose(queue, true)
     self.queue = nil
+  }
+
+  private static let runningChanged: AudioQueuePropertyListenerProc = { context, queue, _ in
+    var isRunning: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    AudioQueueGetProperty(queue, kAudioQueueProperty_IsRunning, &isRunning, &size)
+    guard isRunning == 0, let context else { return }
+    Unmanaged<StopHandler>.fromOpaque(context).takeUnretainedValue().handle()
   }
 
   private func check(_ status: OSStatus) throws {

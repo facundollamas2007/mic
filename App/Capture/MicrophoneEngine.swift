@@ -9,6 +9,8 @@ struct CapturedBuffer: Sendable {
 @MainActor
 final class MicrophoneEngine {
   var setup = AudioSetup.queue
+  /// Called when the input stops and nobody asked for it.
+  var onUnexpectedStop: @MainActor () -> Void = {}
 
   private var engine: AVAudioEngine?
   private var captureSession: CaptureSessionSource?
@@ -27,9 +29,10 @@ final class MicrophoneEngine {
 
   private func startQueue() throws -> AsyncStream<CapturedBuffer> {
     let (stream, continuation) = Self.makeStream()
-    let source = try AudioQueueSource(sampleRate: 16_000, bufferSeconds: Self.bufferSeconds) { buffer, time in
-      continuation.yield(CapturedBuffer(audio: buffer, capturedAt: Self.date(of: time, buffer)))
-    }
+    let source = try AudioQueueSource(
+      sampleRate: 16_000, bufferSeconds: Self.bufferSeconds,
+      onUnexpectedStop: { [weak self] in Task { @MainActor in self?.onUnexpectedStop() } },
+      deliver: { continuation.yield(CapturedBuffer(audio: $0, capturedAt: Self.date(of: $1, $0))) })
     try source.start()
     queue = source
     self.continuation = continuation
