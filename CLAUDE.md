@@ -15,6 +15,9 @@ User-facing text is in Spanish, formal register. Code, comments and docs are in 
    audio; not deployed to the PC, and never tried with the phone.
 4. Processing on the PC. The logic is written and tested with invented models (`Server/src/mic_server/processing.py`).
    **Missing: the real `SpeechDetector` and `Recognizer`**, which need the GPU, and a job that runs them.
+   **On the phone too**, when the PC is not found or on demand: `ProcessingCore` (FluidAudio with Cohere Transcribe 2.0
+   Nano, Nemotron 3 Diarization and WeSpeaker) and `ConversationCore`. Logic tested with invented models; the engine
+   compiles but has never run. Missing: measuring it on the phone, then the button, the nightly run and the screens.
 5. Conversations in the app. Screens written and seen on a Mac with invented data. Summaries stay **unconnected to
    any AI**: only the contract (`contract.py`, `Conversations.swift`) and an empty section exist.
 
@@ -56,6 +59,10 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 | What is left to send, and sending it | `SyncCore/Uploader.swift` |
 | When to send | `App/Sync/SyncController.swift` |
 | Conversations: contract, requests and copy on the phone | `SyncCore/Conversations.swift` |
+| Building conversations on the phone (twin of the server's logic) | `ConversationCore/{Timeline,Attribution,People,LocalProcessor}.swift` |
+| Conversations and voices made on the phone, encrypted | `ConversationCore/LocalLibrary.swift` |
+| Speech models: pinned list, download, checks | `ProcessingCore/ModelStore.swift`, `Scripts/update-model-manifest.py` |
+| Transcribing, separating and fingerprinting voices on the phone | `ProcessingCore/SpeechEngine.swift` |
 | A whole day: people, times and every finding | `SyncCore/DaySummary.swift` |
 | Conversations: loading, naming, deleting | `App/Conversations/ConversationsController.swift` |
 | Server: splitting the day, who said what, matching voices | `timeline.py`, `attribution.py`, `people.py` |
@@ -73,6 +80,8 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
   the temporary export the person asks for.
 - The segment format is implemented twice, `CaptureCore/Segment.swift` and `Server/src/mic_server/segments.py`. Change
   both together and regenerate `Server/tests/fixtures` (see `StorageTests.swift`).
+- Phone and server build conversations with the same rules. `cases.json` runs in both test suites: change it first.
+- Voice prints only compare within one model, so phone and PC must use the same one (WeSpeaker).
 - Recordings only go to a computer on the local network that the person confirmed, never to the internet.
 - Time without segments is silence only if `listeningSince` says the phone was listening. Otherwise it is lost audio.
 - It must run every day without being touched. `CheckCaptureIntent` exists for Shortcuts automations: it does nothing

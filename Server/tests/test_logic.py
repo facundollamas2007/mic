@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from mic_server.attribution import Activity, SpokenWord, attribute, build_turns
 from mic_server.people import match
 from mic_server.timeline import Interval, split_at_silences, split_when_company_changes
@@ -81,3 +84,24 @@ def test_a_voice_is_named_only_when_it_is_clear() -> None:
     split = {"B": (0.8, 0.65, 0.0)}
     assert match(split, known) == {"B": "me"}
     assert match(split, known, {"me"}) == {}, "never the second best because the best is already there"
+
+
+def test_agrees_with_the_phone() -> None:
+    """The same cases run in ConversationCoreTests: phone and computer must build the same conversations."""
+    path = Path(__file__).parents[2] / "Packages/SyncCore/Tests/ConversationCoreTests/Resources/cases.json"
+    cases = json.loads(path.read_text())
+    for case in cases["silences"]:
+        found = split_at_silences([Interval(*part) for part in case["speech"]])
+        assert [[part.start, part.end] for part in found] == case["expected"]
+    for case in cases["company"]:
+        parts = split_when_company_changes(case["turns"], lambda t: Interval(t[1], t[2]), lambda t: t[0])
+        assert [len(part) for part in parts] == case["expected"], case["name"]
+    for case in cases["attribution"]:
+        words = attribute(
+            [said(*word) for word in case["words"]], [talking(*item) for item in case["activity"]]
+        )
+        assert [[w.text, w.speaker, w.is_uncertain, w.start_ms, w.end_ms] for w in words] == case["expected"]
+        turns = build_turns(words)
+        assert [[t.speaker, t.text, t.start_ms, t.end_ms, t.is_uncertain] for t in turns] == case["turns"]
+    for case in cases["people"]:
+        assert match(case["voices"], case["known"], case["taken"]) == case["expected"], case["name"]

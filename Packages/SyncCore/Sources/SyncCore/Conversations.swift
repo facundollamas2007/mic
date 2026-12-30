@@ -7,6 +7,13 @@ public struct Speaker: Codable, Hashable, Sendable, Identifiable {
   public let isOwner: Bool
   public let isConfirmed: Bool
   public var id: String { label }
+
+  public init(label: String, name: String? = nil, isOwner: Bool = false, isConfirmed: Bool = false) {
+    self.label = label
+    self.name = name
+    self.isOwner = isOwner
+    self.isConfirmed = isConfirmed
+  }
 }
 
 public struct Turn: Codable, Hashable, Sendable, Identifiable {
@@ -16,11 +23,25 @@ public struct Turn: Codable, Hashable, Sendable, Identifiable {
   public let endMs: Int
   public let text: String
   public let isUncertain: Bool
+
+  public init(id: Int, speaker: String?, startMs: Int, endMs: Int, text: String, isUncertain: Bool) {
+    self.id = id
+    self.speaker = speaker
+    self.startMs = startMs
+    self.endMs = endMs
+    self.text = text
+    self.isUncertain = isUncertain
+  }
 }
 
 public struct AudioGap: Codable, Hashable, Sendable {
   public let startMs: Int
   public let endMs: Int
+
+  public init(startMs: Int, endMs: Int) {
+    self.startMs = startMs
+    self.endMs = endMs
+  }
 }
 
 /// Results of a future AI. Nothing produces them yet.
@@ -67,6 +88,27 @@ public struct Conversation: Codable, Hashable, Sendable, Identifiable {
   public let turns: [Turn]
   public let gaps: [AudioGap]
   public let analysis: Analysis?
+
+  public init(
+    id: UUID, startedAt: Date, updatedAt: Date, seconds: Double, speakers: [Speaker], turns: [Turn], gaps: [AudioGap],
+    analysis: Analysis? = nil
+  ) {
+    self.id = id
+    self.startedAt = startedAt
+    self.updatedAt = updatedAt
+    self.seconds = seconds
+    self.speakers = speakers
+    self.turns = turns
+    self.gaps = gaps
+    self.analysis = analysis
+  }
+
+  public var summary: ConversationSummary {
+    let text = turns.prefix(20).map(\.text).joined(separator: " ")
+    return ConversationSummary(
+      id: id, startedAt: startedAt, updatedAt: updatedAt, seconds: seconds, speakers: speakers,
+      preview: String(text.prefix(140)), hasGaps: !gaps.isEmpty)
+  }
 
   public var interval: DateInterval { DateInterval(start: startedAt, duration: seconds) }
 
