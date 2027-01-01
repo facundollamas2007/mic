@@ -23,6 +23,7 @@ public final class ServerClient: Sendable {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.allowsCellularAccess = AllowedHost.isOutside(host)
     configuration.timeoutIntervalForRequest = 20
+    configuration.httpMaximumConnectionsPerHost = 8
     configuration.httpCookieStorage = nil
     configuration.urlCache = nil
     configuration.tlsMinimumSupportedProtocolVersion = .TLSv13

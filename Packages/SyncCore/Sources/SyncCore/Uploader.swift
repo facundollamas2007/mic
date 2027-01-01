@@ -10,6 +10,9 @@ public actor Uploader {
   }
 
   private static let batch = 500
+  /// Recordings sent at the same time. Each one is small, so far from home most of the time goes in waiting for answers.
+  /// This is as fast as sending them in one package, and a cut loses only the ones on their way.
+  private static let together = 8
 
   private let store: SegmentStore
   private let ledger: URL
@@ -61,24 +64,58 @@ public actor Uploader {
     for start in stride(from: 0, to: segments.count, by: Self.batch) {
       let group = segments[start..<min(start + Self.batch, segments.count)]
       let missing = try await client.missing(group.map(\.id))
-      for segment in group {
-        guard await shouldContinue() else { return try save() }
-        if missing.contains(segment.id) {
-          do { try await client.upload(segment, key: try store.transferKey(of: segment)) } catch {
-            try save()
-            // One recording the PC refuses must not block every later recording. It stays pending and is retried.
-            if case SyncError.rejected(let status) = error, [409, 413, 422].contains(status) { continue }
-            if error is CaptureError { continue }
-            throw error
-          }
-        }
+      for segment in group where !missing.contains(segment.id) {
         confirmed.insert(segment.id)
         sent += 1
+      }
+      var waiting = group.filter { missing.contains($0.id) }[...]
+      while !waiting.isEmpty {
+        guard await shouldContinue() else { return try save() }
+        let together = waiting.prefix(Self.together)
+        waiting = waiting.dropFirst(Self.together)
+        do {
+          for id in try await send(Array(together), with: client) { confirmed.insert(id) }
+        } catch {
+          try save()
+          throw error
+        }
+        sent += together.count
         await onProgress(Progress(sent: sent, total: segments.count))
       }
       try save()
     }
     try await client.reportSent(until: moment)
+  }
+
+  /// Returns the ones the PC has now. One it refuses must not block every later recording: it stays pending.
+  private func send(_ segments: [StoredSegment], with client: ServerClient) async throws -> [UUID] {
+    let store = store
+    return try await withThrowingTaskGroup(of: UUID?.self) { tasks in
+      for segment in segments {
+        tasks.addTask {
+          do {
+            try await client.upload(segment, key: try store.transferKey(of: segment))
+            return segment.id
+          } catch SyncError.rejected(let status) where [409, 413, 422].contains(status) {
+            return nil
+          } catch is CaptureError { return nil }
+        }
+      }
+      var stored: [UUID] = []
+      var failure: (any Error)?
+      // What did arrive is kept even if another one failed.
+      while let result = await tasks.nextResult() {
+        switch result {
+        case .success(let id): if let id { stored.append(id) }
+        case .failure(let error): failure = failure ?? error
+        }
+      }
+      if let failure {
+        confirmed.formUnion(stored)
+        throw failure
+      }
+      return stored
+    }
   }
 
   private func sendErasures(with client: ServerClient) async throws {
