@@ -63,6 +63,9 @@ struct FightRow: View {
 
   var body: some View {
     Text(conversation.shown(fight.trigger)).font(.headline)
+    if let intensity = fight.intensity {
+      Text("Intensidad: \(intensity)").font(.footnote).foregroundStyle(.secondary)
+    }
     ForEach(conversation.speakers.filter { fight.positions[$0.label] != nil }) { speaker in
       VStack(alignment: .leading, spacing: 2) {
         Text(speaker.displayName).font(.subheadline.bold()).foregroundStyle(conversation.color(of: speaker))

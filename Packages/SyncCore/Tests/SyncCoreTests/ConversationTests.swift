@@ -14,7 +14,7 @@ import Testing
      {"id":1,"speaker":null,"start_ms":1000,"end_ms":1500,"text":"sí","is_uncertain":true}],
      "gaps":[{"start_ms":2000,"end_ms":5000}],
      "analysis":{"title":"Cuentas","summary":"{A} y {B} hablan.","topics":[],
-     "fights":[{"trigger":"x","positions":{"A":"y"},"key_points":["z"],"outcome":"w","analysis":"v","turns":[1]}],
+     "fights":[{"intensity":"leve","trigger":"x","positions":{"A":"y"},"key_points":["z"],"outcome":"w","analysis":"v","turns":[1]}],
      "tasks":[{"text":"Llamar","person":"A","when":"2026-12-30","turns":[0]}],
      "to_discuss":[{"text":"Mudanza","person":null,"when":null,"turns":[0]}],
      "promises":[],"decisions":[],"events":[],"facts":[]}}
@@ -27,6 +27,7 @@ import Testing
     #expect(found.speaker(of: found.turns[1]) == nil)
     #expect(found.gaps == [AudioGap(startMs: 2000, endMs: 5000)])
     #expect(found.analysis?.fights.first?.keyPoints == ["z"])
+    #expect(found.analysis?.fights.first?.intensity == "leve")
     #expect(found.analysis?.notes(.toDiscuss).map(\.text) == ["Mudanza"])
     #expect(
       found.withNames("{A}, {B}, {Z} y {nadie}") { $0.name ?? "Persona \($0.label)" } == "Yo, Persona B, Z y {nadie}")

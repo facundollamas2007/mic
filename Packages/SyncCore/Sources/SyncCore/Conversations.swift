@@ -64,6 +64,8 @@ public struct Analysis: Codable, Hashable, Sendable {
     public let turns: [Int]
   }
   public struct Fight: Codable, Hashable, Sendable {
+    /// "leve", "media" or "fuerte".
+    public var intensity: String?
     public let trigger: String
     /// What each speaker held, by label.
     public let positions: [String: String]
