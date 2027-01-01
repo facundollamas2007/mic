@@ -2,14 +2,13 @@ import Foundation
 
 /// Everything that is known about a day, put together from its conversations.
 ///
-/// Topics, tasks and fights come from the analysis of each conversation, so they appear here as soon as something
-/// produces one. The rest needs no analysis.
+/// What was found comes from the analysis of each conversation, which the computer does once a day. The rest needs no
+/// analysis.
 public struct DaySummary: Equatable, Sendable {
   /// Something found in a conversation, with the way back to it.
   public struct Finding<Item: Hashable & Sendable>: Hashable, Sendable, Identifiable {
     public let item: Item
-    public let conversation: UUID
-    public let startedAt: Date
+    public let conversation: Conversation
     public var id: Self { self }
   }
 
@@ -30,10 +29,9 @@ public struct DaySummary: Equatable, Sendable {
   public let talkSeconds: TimeInterval
   public let lostSeconds: TimeInterval
 
-  public let topics: [Finding<Analysis.Topic>]
-  public let tasks: [Finding<Analysis.Task>]
-  public let fights: [Finding<Analysis.Fight>]
   public let analyzed: Int
+
+  public func notes(_ kind: Analysis.Kind) -> [Finding<Analysis.Note>] { findings { $0.notes(kind) } }
 
   public init(_ all: [Conversation]) {
     let conversations = all.sorted { $0.startedAt < $1.startedAt }
@@ -67,17 +65,16 @@ public struct DaySummary: Equatable, Sendable {
     talkSeconds = Double(talk) / 1000
     lostSeconds = Double(conversations.flatMap(\.gaps).reduce(0) { $0 + $1.endMs - $1.startMs }) / 1000
 
-    func findings<Item>(_ items: (Analysis) -> [Item]) -> [Finding<Item>] {
-      conversations.flatMap { conversation in
-        (conversation.analysis.map(items) ?? []).map {
-          Finding(item: $0, conversation: conversation.id, startedAt: conversation.startedAt)
-        }
-      }
-    }
-    topics = findings(\.topics)
-    tasks = findings(\.tasks)
-    fights = findings(\.fights)
     analyzed = conversations.count { $0.analysis != nil }
+  }
+
+  public var topics: [Finding<Analysis.Topic>] { findings(\.topics) }
+  public var fights: [Finding<Analysis.Fight>] { findings(\.fights) }
+
+  private func findings<Item>(_ items: (Analysis) -> [Item]) -> [Finding<Item>] {
+    conversations.flatMap { conversation in
+      (conversation.analysis.map(items) ?? []).map { Finding(item: $0, conversation: conversation) }
+    }
   }
 
   /// Milliseconds with at least one of the turns, so overlapping turns are not counted twice.

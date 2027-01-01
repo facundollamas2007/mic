@@ -38,7 +38,8 @@ struct PairingConfirmation: ViewModifier {
       Button("Cancelar", role: .cancel) {}
     } message: { link in
       Text(
-        "Las grabaciones se enviarán a \(link.host) una vez por hora, mientras responda en la red Wi-Fi. "
+        "Las grabaciones se enviarán a \(link.host) una vez por hora, "
+          + (link.worksAnywhere ? "por Wi-Fi o con datos móviles. " : "mientras responda en la red Wi-Fi. ")
           + "Confirme solo si usted generó este código."
           + (sync.server == nil ? "" : " Reemplazará a la computadora vinculada actualmente."))
     }
@@ -55,7 +56,7 @@ extension SyncController.Status {
   var text: String {
     switch self {
     case .notPaired: "Para vincular una computadora, escanee con la cámara el código QR que esta muestra."
-    case .waitingForWiFi: "El envío comenzará cuando haya conexión Wi-Fi."
+    case .waitingForNetwork: "El envío comenzará cuando haya conexión."
     case .computerUnreachable: "La computadora no responde. Se volverá a intentar en forma automática."
     case .sending(let progress): "Enviando \(progress.sent) de \(progress.total)."
     case .upToDate(let date):

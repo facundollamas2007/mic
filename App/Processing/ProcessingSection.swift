@@ -4,6 +4,7 @@ import SyncCore
 /// What is left to process, and the button to do it without waiting for the night.
 struct ProcessingSection: View {
   @Environment(ProcessingController.self) private var processing
+  @Environment(ConversationsController.self) private var library
 
   var body: some View {
     Section {
@@ -13,6 +14,20 @@ struct ProcessingSection: View {
       } else {
         LabeledContent("Conversaciones por procesar", value: processing.backlog.ready.formatted())
         Button("Procesar ahora") { processing.processNow() }
+      }
+      if let computer = library.computer, computer.waitingRecordings > 0 {
+        LabeledContent("Grabaciones en espera en la computadora", value: computer.waitingRecordings.formatted())
+        if let since = computer.waitingSince {
+          Text(
+            "La computadora está ocupada desde las \(since.formatted(date: .omitted, time: .shortened)). "
+              + "Las grabaciones se acumulan y se procesarán cuando quede libre."
+          )
+          .foregroundStyle(.secondary)
+        }
+      }
+      if let computer = library.computer, computer.failedRecordings > 0 {
+        LabeledContent(
+          "Grabaciones que la computadora no pudo procesar", value: computer.failedRecordings.formatted())
       }
       if let text = processing.status.text { Text(text).foregroundStyle(.secondary) }
       if processing.backlog.stuck > 0 {

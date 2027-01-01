@@ -38,6 +38,13 @@ import Testing
     #expect(ProcessingPlan.nextNight(from: try at(23), calendar: calendar) == (try at(23)))
   }
 
+  @Test func aLateNightBelongsToTheDayBefore() throws {
+    let calendar = try calendar()
+    let today = calendar.startOfDay(for: try at(12))
+    #expect(ProcessingPlan.day(of: try at(5), calendar: calendar) == today)
+    #expect(ProcessingPlan.day(of: try at(4, 59), calendar: calendar) == today - 86_400)
+  }
+
   @Test func theComputerReplacesWhatThePhoneDid() {
     let better = summary(0, 600)
     let same = summary(5, 590)

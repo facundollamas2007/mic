@@ -12,12 +12,15 @@ final class ConversationsController {
   var problem: String?
   private var fromComputer: [ConversationSummary] = []
   private var fromPhone: [ConversationSummary] = []
+  private var reports: [DayReport] = []
+  private(set) var computer: ComputerStatus?
 
   @ObservationIgnored private let cache: ConversationCache?
   @ObservationIgnored private let sync: SyncController
   @ObservationIgnored private let processing: ProcessingController
 
   private static let period: TimeInterval = 90 * 86_400
+  private static let noticeKey = "lastAnnouncedReport"
 
   init(sync: SyncController, processing: ProcessingController) {
     self.sync = sync
@@ -34,19 +37,64 @@ final class ConversationsController {
   func load() async {
     await loadFromPhone()
     if fromComputer.isEmpty { fromComputer = await cache?.summaries() ?? [] }
+    if reports.isEmpty { reports = await cache?.days() ?? [] }
     guard let client = sync.client, !isLoading else { return }
     isLoading = true
     defer { isLoading = false }
     do {
       fromComputer = try await client.conversations(from: .now - Self.period, to: .now + 86_400)
       try await cache?.store(fromComputer)
+      reports = try await client.days(from: .now - Self.period, to: .now + 86_400)
+      try await cache?.storeDays(reports)
+      computer = try await client.status()
       // Kept on the phone so they can be read away from home.
       for summary in fromComputer where await cache?.conversation(summary.id)?.isCurrent(summary) != true {
         try await cache?.store(try await client.conversation(summary.id))
       }
+      await handOver(to: client)
     } catch SyncError.unreachable {
       // Expected away from home; the copy on the phone is still shown.
     } catch { problem = "No se pudieron actualizar las conversaciones." }
+  }
+
+  /// The computer transcribes again what this phone did while it was away, with bigger models. The names given here are
+  /// carried over to its version, and then the phone's is no longer needed.
+  private func handOver(to client: ServerClient) async {
+    guard let library = processing.library else { return }
+    for own in fromPhone {
+      guard let better = fromComputer.first(where: { ProcessingPlan.covers($0, own) }),
+        let phone = await library.conversation(own.id), let computer = await conversation(better.id)
+      else { continue }
+      do {
+        for (label, speaker) in NameTransfer.labels(from: phone, to: computer) {
+          let target = Speaker(label: label)
+          let name = speaker.name ?? "Usted"
+          do {
+            let updated = try await client.name(target, in: computer.id, as: name, isOwner: speaker.isOwner)
+            try await cache?.store(updated)
+          } catch SyncError.rejected(status: 409) {
+            // That person is already someone else there, and the computer knows more.
+          }
+        }
+        _ = try await library.delete(own.id, keepingVoices: true)
+      } catch { return }
+    }
+    await loadFromPhone()
+  }
+
+  func report(of day: Date) -> DayReport? {
+    let date = day.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+    return reports.first { $0.date == date }
+  }
+
+  /// After each delivery, even with the phone locked: tells when a summary is ready. It keeps nothing, because what was
+  /// said cannot be written to the phone while it is locked. It is downloaded when the app is opened.
+  func checkForReport() async {
+    guard let found = try? await sync.client?.days(from: .now - 3 * 86_400, to: .now + 86_400),
+      let newest = found.map(\.date).max(), newest > UserDefaults.standard.string(forKey: Self.noticeKey) ?? ""
+    else { return }
+    UserDefaults.standard.set(newest, forKey: Self.noticeKey)
+    await CaptureNotices().announceReport()
   }
 
   func conversation(_ id: UUID) async -> Conversation? {
@@ -59,7 +107,7 @@ final class ConversationsController {
 
   func summary(of day: Date) async -> DaySummary {
     var found: [Conversation] = []
-    for summary in summaries where Calendar.current.isDate(summary.startedAt, inSameDayAs: day) {
+    for summary in summaries where ProcessingPlan.day(of: summary.startedAt) == day {
       if let conversation = await conversation(summary.id) { found.append(conversation) }
     }
     return DaySummary(found)
@@ -108,6 +156,11 @@ final class ConversationsController {
         if isFromPhone { try await sync.eraseFromComputer(recordings) }
       }
       await loadFromPhone()
+      // The text about that day may tell what was deleted. The computer writes it again.
+      if let report = report(of: ProcessingPlan.day(of: conversation.startedAt)) {
+        reports.removeAll { $0.id == report.id }
+        try await cache?.storeDays(reports)
+      }
       try CaptureController.shared.store?.deleteSegments(overlapping: conversation.interval)
       return true
     } catch SyncError.unreachable {

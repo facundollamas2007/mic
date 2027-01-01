@@ -91,6 +91,8 @@ final class MicrophoneEngine {
     return Date(timeIntervalSinceNow: AVAudioTime.seconds(forHostTime: time.hostTime) - now)
   }
 
+  func nudge() -> OSStatus { queue?.nudge() ?? noErr }
+
   func stop() {
     engine?.inputNode.removeTap(onBus: 0)
     engine?.stop()

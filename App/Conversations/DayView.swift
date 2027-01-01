@@ -1,7 +1,7 @@
 import SwiftUI
 import SyncCore
 
-/// The day as a whole: what was talked about, what is left to do and the fights, then people and times.
+/// The day as a whole: how it went, the fights, what is left to do and to talk about, then people and times.
 struct DayView: View {
   @Environment(ConversationsController.self) private var library
   let day: Date
@@ -30,48 +30,44 @@ struct DayView: View {
 
   @ViewBuilder
   private func findings(_ summary: DaySummary) -> some View {
+    if let report = library.report(of: day) {
+      Section("Resumen") { Text(report.overview).textSelection(.enabled) }
+    }
     if summary.analyzed == 0 {
-      Section {
-        LabeledContent("Temas, pendientes y peleas", value: "Sin analizar")
-      } footer: {
-        Text("No hay ningún servicio de análisis conectado.")
-      }
+      NotReadYet()
     } else {
-      section("Temas", summary.topics) { topic in
-        Text(topic.title).font(.headline)
-        Text(topic.summary)
+      section("Peleas", "bolt", summary.fights) { FightRow(fight: $0, conversation: $1) }
+      ForEach(Analysis.Kind.allCases) { kind in
+        section(kind.title, kind.symbol, summary.notes(kind)) { NoteRow(note: $0, conversation: $1) }
       }
-      section("Pendientes", summary.tasks) { task in
-        Text(task.text)
-        if let due = task.due { Text(due).font(.footnote).foregroundStyle(.secondary) }
-      }
-      section("Peleas", summary.fights) { fight in
-        Text(fight.trigger).font(.headline)
-        ForEach(fight.keyPoints, id: \.self) { Label($0, systemImage: "smallcircle.filled.circle") }
-        Text(fight.outcome).foregroundStyle(.secondary)
-      }
+      section("Temas", "text.alignleft", summary.topics) { TopicRow(topic: $0, conversation: $1) }
       if summary.analyzed < summary.conversations.count {
         Section {
-          LabeledContent("Conversaciones sin analizar", value: "\(summary.conversations.count - summary.analyzed)")
+          LabeledContent("Conversaciones sin resumir", value: "\(summary.conversations.count - summary.analyzed)")
         }
       }
     }
   }
 
+  @ViewBuilder
   private func section<Item: Hashable & Sendable, Row: View>(
-    _ title: String, _ items: [DaySummary.Finding<Item>], @ViewBuilder row: @escaping (Item) -> Row
+    _ title: String, _ symbol: String, _ items: [DaySummary.Finding<Item>],
+    @ViewBuilder row: @escaping (Item, Conversation) -> Row
   ) -> some View {
-    Section(title) {
-      if items.isEmpty { Text("Sin resultados").foregroundStyle(.secondary) }
-      ForEach(items) { finding in
-        NavigationLink(value: finding.conversation) {
-          VStack(alignment: .leading, spacing: 6) {
-            row(finding.item)
-            Text(finding.startedAt.formatted(date: .omitted, time: .shortened))
-              .font(.footnote)
-              .foregroundStyle(.secondary)
+    if !items.isEmpty {
+      Section {
+        ForEach(items) { finding in
+          NavigationLink(value: finding.conversation.id) {
+            VStack(alignment: .leading, spacing: 6) {
+              row(finding.item, finding.conversation)
+              Text(finding.conversation.startedAt.formatted(date: .omitted, time: .shortened))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
           }
         }
+      } header: {
+        Label(title, systemImage: symbol)
       }
     }
   }

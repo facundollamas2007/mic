@@ -25,6 +25,7 @@ struct MicApp: App {
           ExportedAudio.deleteAll()
           ProcessingBenchmark.deleteResult()
           await controller.launch()
+          sync.onDelivery = { await library.checkForReport() }
           await sync.launch(store: controller.store)
           await processing.launch(store: controller.store)
           let minutes = UserDefaults.standard.double(forKey: "benchmark")

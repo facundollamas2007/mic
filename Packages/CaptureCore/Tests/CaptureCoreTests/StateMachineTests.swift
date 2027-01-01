@@ -58,12 +58,42 @@ import Testing
     #expect(alerts == 1)
   }
 
+  @Test func aReportFromBeforeTheMicrophoneCameBackIsIgnored() {
+    // Recording was lost for nine hours because this closed a microphone that had just resumed in the background.
+    var machine = recording()
+    _ = machine.handle(.interruptionBegan)
+    _ = machine.handle(.interruptionEnded)
+    _ = machine.handle(.engineStarted)
+    #expect(machine.handle(.inputStalled(engineAge: 0.1, canReopen: false)) == [])
+    #expect(machine.handle(.inputReceived) == [.cancelRetry, .closeGap])
+  }
+
+  @Test func inTheBackgroundASilentMicrophoneIsNotClosedAtOnce() {
+    var machine = recording()
+    let stalled = CaptureEvent.inputStalled(engineAge: 60, canReopen: false)
+    #expect(machine.handle(stalled) == [.openGap(.stalledInput), .nudgeEngine, .scheduleRetry(seconds: 10)])
+    #expect(machine.handle(stalled) == [])
+    var recovered = machine
+    #expect(recovered.handle(.inputReceived) == [.cancelRetry, .closeGap])
+    #expect(recovered.phase == .recording)
+    // As a last resort, and at once if the app is opened.
+    #expect(machine.handle(.retryDue) == [.cancelRetry, .stopEngine, .startEngine])
+    #expect(machine.handle(.engineFailed) == [.openGap(.stalledInput), .scheduleRetry(seconds: 2)])
+  }
+
+  @Test func onScreenASilentMicrophoneIsReopened() {
+    var machine = recording()
+    #expect(
+      machine.handle(.inputStalled(engineAge: 60, canReopen: true))
+        == [.openGap(.stalledInput), .stopEngine, .startEngine])
+  }
+
   @Test func pauseIsNeverUndoneAutomatically() {
     var machine = recording()
     #expect(machine.handle(.pause) == [.cancelRetry, .stopEngine, .closeGap, .disarmSilenceNotice])
     for event: CaptureEvent in [
       .interruptionEnded, .becameActive, .retryDue, .configurationChanged, .mediaServicesReset, .inputReceived,
-      .inputLost(.stalledInput), .engineFailed, .interruptionBegan,
+      .inputLost(.stalledInput), .engineFailed, .interruptionBegan, .inputStalled(engineAge: 60, canReopen: false),
     ] {
       #expect(machine.handle(event) == [])
       #expect(machine.phase == .paused)

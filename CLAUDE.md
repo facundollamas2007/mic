@@ -7,21 +7,20 @@ User-facing text is in Spanish, formal register. Code, comments and docs are in 
 
 ## Status
 
-1. **Recorder pilot (current).** Records continuously and measures what is lost and what it costs in battery.
-   Builds and installs; the three-day test on a real phone has not started.
-2. Voice detection on the phone (Silero, on the CPU). Only audio with voices is compressed and kept, with two seconds
-   before and ten after. Measured on a Mac: 3 s of CPU per hour of audio, against 27 s to compress it.
-3. Pairing with a PC at home and upload once an hour while it answers, charging or not. **Written and tested end to
-   end on one Mac** with invented audio; not deployed to the PC, and never tried with the phone.
-4. Processing on the PC. The logic is written and tested with invented models (`Server/src/mic_server/processing.py`).
-   **Missing: the real `SpeechDetector` and `Recognizer`**, which need the GPU, and a job that runs them after each
-   hourly delivery (`/v1/sent-until`).
-   **On the phone too**, at night while charging when the PC does not answer, or on demand: `ProcessingCore` (FluidAudio
-   with Cohere Transcribe 2.0 Nano, Nemotron 3 Diarization and WeSpeaker) and `ConversationCore`. Logic tested with invented models. The
-   button, the nightly run and the merged list are written; **the engine has never run**. Missing: measuring it on the
-   phone, seeing a real night run, and carrying the names given on the phone over to the PC's version.
-5. Conversations in the app. Screens written and seen on a Mac with invented data. Summaries stay **unconnected to
-   any AI**: only the contract (`contract.py`, `Conversations.swift`) and an empty section exist.
+In daily use since 2026-12-29 on one phone and one computer.
+
+1. **Recorder.** Records continuously in the background. Ran 40 hours without loss; still being watched for days.
+2. **Voice detection on the phone** (Silero, on the CPU). Only audio with voices is compressed and kept, with two
+   seconds before and ten after.
+3. **Delivery.** Once an hour, charging or not. At home over WiFi, or from anywhere through the one address built into
+   the app, which passes sealed traffic on to the computer.
+4. **The computer** (`Server/`). Transcribes on the graphics card (Cohere Transcribe 2.0, BF16, about 100 times real
+   time), separates voices (Nemotron 3 Diarization) and fingerprints them (WeSpeaker). Once a day it reads everything
+   with its own language model and files what matters: fights, things to do, things to talk about, promises, decisions,
+   dates and facts. One folder per day. Nothing said leaves it.
+5. **The phone as a substitute**, at night while charging if the computer does not answer, or with a button. What it
+   transcribes is transcribed again by the computer later, and the names given on the phone are carried over.
+6. Next: measuring transcription errors on real audio, a second model for doubtful stretches, and ReDimNet2 for voices.
 
 ## Battery, measured
 
@@ -39,6 +38,7 @@ Scripts/test-sync.sh                       # phone upload code against a real lo
 cd Server && uv run pytest && uv run mypy && uv run ruff check .
 swift format lint --strict -r App Packages/CaptureCore/Sources Packages/CaptureCore/Tests
 Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
+Scripts/deploy-server.sh                   # installs or updates the computer's side
 ```
 
 `Mic.xcodeproj` and `App/Resources/Info.plist` are generated from `project.yml`; never edit them.
@@ -70,6 +70,13 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
 | A whole day: people, times and every finding | `SyncCore/DaySummary.swift` |
 | Conversations: loading, naming, deleting | `App/Conversations/ConversationsController.swift` |
 | Server: splitting the day, who said what, matching voices | `timeline.py`, `attribution.py`, `people.py` |
+| Server: models, decoding audio, joining recordings | `speech.py`, `audio.py`, `stream.py` |
+| Server: taking turns on the graphics card | `card.py` |
+| Server: borrowing the language model, and its instructions | `reader.py` |
+| Server: what is done when, days, and the folder of each day | `work.py`, `days.py`, `folders.py` |
+| Where recordings may be sent | `AllowedHost` in `SyncCore/PairingLink.swift` |
+| Names from the phone's version to the computer's | `ConversationCore/NameTransfer.swift` |
+| How findings are shown | `App/Conversations/AnalysisViews.swift` |
 | Server: API, format, storage, secrets, settings, errors | `Server/src/mic_server/*.py`, one module each |
 | Audio session and microphone | `App/Capture/MicrophoneEngine.swift`, `AudioQueueSource.swift` |
 | Alternative ways to open it, only to compare power | `App/Capture/AudioSetup.swift`, `CaptureSessionSource.swift` |
@@ -90,7 +97,15 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
   runs only on screen or inside `BGProcessingTask` with external power. If the app dies in a night run, night runs stay
   off until the person turns them on again; a conversation that fails three times is left for the PC.
 - `LocalLibrary` keeps every conversation in memory. Fine for months; revisit if the PC is never used.
-- Recordings only go to a computer on the local network that the person confirmed, never to the internet.
+- Recordings only go to the computer the person confirmed: on the local network, or at the one address built in with
+  `MIC_HOME_HOST`. That address must only pass TLS on: the certificate is the computer's own and it is pinned.
+- The graphics card is shared. Mic takes every lock or none, never waits holding one, and never stops a program of
+  someone else. Transcribing and reading never overlap. If it is busy, work piles up.
+- The language model is only used while nobody else needs it, and turned off only if Mic turned it on
+  (`model-is-ours` says so even after a run is killed).
+- Summaries name people as {A}, {B}; names are filled in when shown. Every finding cites real turns.
+- A day ends at 5 in the morning, in the phone's time zone. `days.py` and `ProcessingPlan.day` must agree.
+- Deleting must reach everything: text, audio, voices, the day's text and its folder, on both sides.
 - Time without segments is silence only if `listeningSince` says the phone was listening. Otherwise it is lost audio.
 - It must run every day without being touched. `CheckCaptureIntent` exists for Shortcuts automations: it does nothing
   while recording works and brings the app to the front only if iOS closed it.
@@ -100,6 +115,10 @@ Scripts/install-iphone.sh                  # needs Xcode and Scripts/local.env
   refused to start it again in the background. That silenced the first real evening of recording twice.
 - After a route change iOS can stop the queue without any notice and suspend the app seconds later. That is why every
   route change asks for background time and checks that audio keeps arriving.
+- In the background iOS refuses to open the microphone (`560557684`), so a wrong "no audio" report must never close one
+  that works. Reports from before it was opened are ignored, and a silent one is nudged before it is closed.
+- Transcription is told the language (Spanish). Left to guess, it wrote other languages with audio from a pocket.
+- Raise `ProcessingController.engineVersion` when transcription improves: what still has audio is redone.
 - When something stops the recording, read the `system` entries of the journal: they have the exact error codes.
 - Power measured with Xcode attached keeps the processor awake. It compares setups; it is not the real daily cost.
 - Use the iOS 27 session notifications (`didBecomeInactive`, `resumptionRecommendation`), not the deprecated

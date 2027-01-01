@@ -30,6 +30,10 @@ public actor LocalLibrary {
     var processed: Set<UUID> = []
     /// How many times each conversation was started and not finished, by its first recording.
     var attempts: [UUID: Int] = [:]
+    /// Optional because files written by earlier versions do not have them.
+    var engineVersion: Int?
+    /// Confirmed voices of conversations that were redone, so nobody has to be named twice.
+    var examples: [UUID: [[Float]]]?
   }
 
   public enum LibraryError: Error, Equatable {
@@ -42,7 +46,7 @@ public actor LocalLibrary {
 
   private let folder: URL
   private let key: SymmetricKey
-  private var index: Index
+  private(set) var index: Index
   private var entries: [UUID: Entry] = [:]
 
   public init(folder: URL, key: SymmetricKey) throws {
@@ -81,6 +85,20 @@ public actor LocalLibrary {
     }
     index.processed.formUnion(processed)
     for id in processed { index.attempts[id] = nil }
+    try saveIndex()
+  }
+
+  /// After an improvement in transcription, forgets what the older one wrote, if the audio is still here to repeat it.
+  public func redo(ifOlderThan version: Int, existing recordings: Set<UUID>) throws {
+    guard index.engineVersion ?? 1 < version else { return }
+    for entry in Array(entries.values) where !entry.segments.isEmpty && entry.segments.isSubset(of: recordings) {
+      keepExamples(of: entry)
+      entries[entry.conversation.id] = nil
+      try FileManager.default.removeItem(at: Self.url(entry.conversation.id.uuidString, in: folder))
+      index.processed.subtract(entry.segments)
+    }
+    index.attempts = [:]
+    index.engineVersion = version
     try saveIndex()
   }
 
@@ -125,14 +143,29 @@ public actor LocalLibrary {
   }
 
   /// Returns the recordings that belonged only to that conversation, whose audio must be deleted too.
-  public func delete(_ id: UUID) throws -> Set<UUID> {
-    guard let entry = entries.removeValue(forKey: id) else { throw LibraryError.notFound }
+  ///
+  /// `keepingVoices` is for a conversation the computer now has: the people in it are still known here. Without it,
+  /// whoever is in no other conversation is forgotten, with the examples of their voice.
+  public func delete(_ id: UUID, keepingVoices: Bool = false) throws -> Set<UUID> {
+    guard let entry = entries[id] else { throw LibraryError.notFound }
+    if keepingVoices { keepExamples(of: entry) }
     try FileManager.default.removeItem(at: Self.url(id.uuidString, in: folder))
-    let shared = entries.values.reduce(into: Set<UUID>()) { $0.formUnion($1.segments) }
-    let used = Set(entries.values.flatMap(\.people.values))
-    index.people = index.people.filter { used.contains($0.key) }
+    entries[id] = nil
+    if !keepingVoices {
+      let used = Set(entries.values.flatMap(\.people.values))
+      index.people = index.people.filter { used.contains($0.key) }
+      index.examples = index.examples?.filter { used.contains($0.key) }
+    }
     try saveIndex()
+    let shared = entries.values.reduce(into: Set<UUID>()) { $0.formUnion($1.segments) }
     return entry.segments.subtracting(shared)
+  }
+
+  private func keepExamples(of entry: Entry) {
+    for label in entry.confirmed {
+      guard let person = entry.people[label], let voice = entry.voices[label] else { continue }
+      index.examples = (index.examples ?? [:]).merging([person: [voice]], uniquingKeysWith: +)
+    }
   }
 
   /// Forgets recordings that no longer exist, so the list does not grow forever.
@@ -166,7 +199,7 @@ public actor LocalLibrary {
 
   /// Only voices a person confirmed are examples, so a wrong guess never teaches another.
   private func match(_ entry: inout Entry) {
-    var known: [String: [[Float]]] = [:]
+    var known = Dictionary(uniqueKeysWithValues: (index.examples ?? [:]).map { ($0.key.uuidString, $0.value) })
     for other in Array(entries.values) + [entry] {
       for label in other.confirmed {
         guard let person = other.people[label], let voice = other.voices[label] else { continue }

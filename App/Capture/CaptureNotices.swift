@@ -1,6 +1,6 @@
 import UserNotifications
 
-/// Local notifications about the recorder itself. They never mention recorded content.
+/// Local notifications. They never mention recorded content.
 struct CaptureNotices {
   private static let silenceIdentifier = "capture.silence"
   private static let alertIdentifier = "capture.alert"
@@ -27,6 +27,13 @@ struct CaptureNotices {
 
   func showAlert(_ body: String) async {
     await schedule(Self.alertIdentifier, title: "La grabación se interrumpió", body: body, after: 1)
+  }
+
+  /// Says nothing about the content: notifications can be read on a locked phone.
+  func announceReport() async {
+    await schedule(
+      "conversations.report", title: "Resumen disponible",
+      body: "El resumen del último día está listo en la sección Conversaciones.", after: 1)
   }
 
   private func schedule(_ identifier: String, title: String, body: String, after delay: TimeInterval) async {

@@ -1,0 +1,9 @@
+[Unit]
+Description=Mic: looks for work. Without any it ends in a moment and never touches the graphics card
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target

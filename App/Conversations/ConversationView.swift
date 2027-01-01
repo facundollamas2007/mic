@@ -136,43 +136,35 @@ private struct TurnView: View {
   }
 }
 
-/// Topics, tasks and fights. They stay empty until an analysis service is chosen and connected.
+/// What the computer found in this conversation. Kinds with nothing are left out.
 private struct AnalysisSections: View {
   let conversation: Conversation
 
   var body: some View {
     if let analysis = conversation.analysis {
-      section("Temas", analysis.topics) { topic in
-        Text(topic.title).font(.headline)
-        Text(topic.summary)
+      if !analysis.summary.isEmpty {
+        Section(conversation.shown(analysis.title)) { Text(conversation.shown(analysis.summary)) }
       }
-      section("Pendientes", analysis.tasks) { task in
-        Text(task.text)
-        if let due = task.due { Text(due).font(.footnote).foregroundStyle(.secondary) }
+      section("Peleas", "bolt", analysis.fights) { FightRow(fight: $0, conversation: conversation) }
+      ForEach(Analysis.Kind.allCases) { kind in
+        section(kind.title, kind.symbol, analysis.notes(kind)) { NoteRow(note: $0, conversation: conversation) }
       }
-      section("Peleas", analysis.fights) { fight in
-        Text(fight.trigger).font(.headline)
-        ForEach(conversation.speakers.filter { fight.positions[$0.label] != nil }) { speaker in
-          LabeledContent(speaker.displayName, value: fight.positions[speaker.label] ?? "")
-        }
-        ForEach(fight.keyPoints, id: \.self) { Label($0, systemImage: "smallcircle.filled.circle") }
-        Text(fight.outcome).foregroundStyle(.secondary)
-      }
+      section("Temas", "text.alignleft", analysis.topics) { TopicRow(topic: $0, conversation: conversation) }
     } else {
-      Section {
-        LabeledContent("Temas, pendientes y peleas", value: "Sin analizar")
-      } footer: {
-        Text("No hay ningún servicio de análisis conectado.")
-      }
+      NotReadYet()
     }
   }
 
+  @ViewBuilder
   private func section<Item: Hashable, Row: View>(
-    _ title: String, _ items: [Item], @ViewBuilder row: @escaping (Item) -> Row
+    _ title: String, _ symbol: String, _ items: [Item], @ViewBuilder row: @escaping (Item) -> Row
   ) -> some View {
-    Section(title) {
-      if items.isEmpty { Text("Sin resultados").foregroundStyle(.secondary) }
-      ForEach(items, id: \.self) { item in VStack(alignment: .leading, spacing: 6) { row(item) } }
+    if !items.isEmpty {
+      Section {
+        ForEach(items, id: \.self) { item in VStack(alignment: .leading, spacing: 6) { row(item) } }
+      } header: {
+        Label(title, systemImage: symbol)
+      }
     }
   }
 }

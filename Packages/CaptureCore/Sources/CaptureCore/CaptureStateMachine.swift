@@ -31,6 +31,9 @@ public enum CaptureEvent: Equatable, Sendable {
   case interruptionEnded
   case inputReceived
   case inputLost(GapReason)
+  /// No audio is arriving. `engineAge` is how long ago the microphone was opened, and `canReopen` whether iOS would
+  /// allow opening it again, which it does not in the background.
+  case inputStalled(engineAge: Double, canReopen: Bool)
   case mediaServicesReset
   case configurationChanged
   case retryDue
@@ -42,6 +45,8 @@ public enum CaptureEffect: Equatable, Sendable {
   /// The system reconfigured the audio. The session is still ours, so it must not be released: in the background
   /// iOS may refuse to give it back.
   case restartEngine
+  /// Asks the open microphone to go on, without closing it.
+  case nudgeEngine
   case stopEngine
   case scheduleRetry(seconds: Double)
   case cancelRetry
@@ -59,8 +64,14 @@ public struct CaptureStateMachine: Sendable {
   static let retryDelays: [Double] = [2, 5, 15, 30, 60]
   /// iOS does not always report the end of an interruption, so probe slowly instead of waiting forever.
   static let interruptionProbe: Double = 60
+  /// After an interruption the first audio can take a few seconds. Before this, a report of missing audio is about
+  /// the time before the microphone was opened. Believing one closed a microphone that had just come back.
+  static let engineGrace: Double = 3
+  /// What a microphone that cannot be reopened gets before it is closed as a last resort.
+  static let nudgePatience: Double = 10
 
   private var engineRunning = false
+  private var wasNudged = false
   private var failedAttempts = 0
 
   public init() {}
@@ -84,6 +95,7 @@ public struct CaptureStateMachine: Sendable {
     case .engineStarted:
       guard phase.isWanted else { return [.stopEngine] }
       engineRunning = true
+      wasNudged = false
       return []
 
     case .engineFailed:
@@ -97,6 +109,12 @@ public struct CaptureStateMachine: Sendable {
       return [.openGap(.interruption), .stopEngine, .scheduleRetry(seconds: Self.interruptionProbe)]
 
     case .interruptionEnded, .retryDue, .becameActive:
+      // Kept open in the background in case it came back, and it did not.
+      if engineRunning, wasNudged, case .recovering = phase {
+        engineRunning = false
+        wasNudged = false
+        return [.cancelRetry, .stopEngine, .startEngine]
+      }
       return retryNow()
 
     case .inputReceived:
@@ -104,6 +122,7 @@ public struct CaptureStateMachine: Sendable {
       guard phase.isWanted, phase != .recording, engineRunning else { return [] }
       phase = .recording
       failedAttempts = 0
+      wasNudged = false
       return [.cancelRetry, .closeGap]
 
     case .inputLost(let reason):
@@ -112,6 +131,13 @@ public struct CaptureStateMachine: Sendable {
       if case .recovering = phase { return [.stopEngine] + fail(reason) }
       phase = .recovering(reason)
       return [.openGap(reason), .stopEngine, .startEngine]
+
+    case .inputStalled(let engineAge, let canReopen):
+      guard phase.isWanted, engineRunning, engineAge >= Self.engineGrace, !wasNudged else { return [] }
+      if canReopen { return handle(.inputLost(.stalledInput)) }
+      wasNudged = true
+      phase = .recovering(.stalledInput)
+      return [.openGap(.stalledInput), .nudgeEngine, .scheduleRetry(seconds: Self.nudgePatience)]
 
     case .mediaServicesReset:
       guard phase.isWanted else { return [] }

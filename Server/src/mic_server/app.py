@@ -4,9 +4,11 @@ import base64
 import binascii
 import time
 from collections import deque
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
+from zoneinfo import available_timezones
 
 from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -15,12 +17,14 @@ from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, field_v
 
 from . import segments
 from .config import Settings
-from .contract import Conversation, Summary
+from .contract import Conversation, DayReport, Summary
 from .errors import InvalidSegment, SegmentTooLarge, ServiceError, TooManyAttempts, Unauthorized
 from .library import Library
 from .storage import Storage
 
 PAIRING_ATTEMPTS_PER_MINUTE = 10
+# Of requests without a valid token. A paired phone never makes one.
+REFUSALS_PER_MINUTE = 30
 
 
 class PairRequest(BaseModel):
@@ -51,12 +55,34 @@ class StoredResponse(BaseModel):
 
 class SentUntilRequest(BaseModel):
     moment: AwareDatetime
+    timezone: Annotated[str, StringConstraints(max_length=60)] | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def known_zone(cls, value: str | None) -> str | None:
+        return value if value in available_timezones() else None
 
     @field_validator("moment")
     @classmethod
     def not_in_the_future(cls, value: datetime) -> datetime:
         # A phone with a wrong clock would close conversations that are still going on.
         return min(value, datetime.now(UTC))
+
+
+class DaysResponse(BaseModel):
+    days: list[DayReport]
+
+
+class StatusResponse(BaseModel):
+    """How the work is going, so the phone can say why something is not there yet."""
+
+    waiting_recordings: int
+    # The models could not process them after several attempts.
+    failed_recordings: int
+    # Since when it waits for its turn on the card, or None if it does not.
+    waiting_since: datetime | None
+    transcribed_at: datetime | None
+    read_at: datetime | None
 
 
 class ConversationsResponse(BaseModel):
@@ -82,9 +108,16 @@ class AttemptLimit:
         self._recent.append(now)
 
 
-def create_app(settings: Settings, storage: Storage, library: Library) -> FastAPI:
+def create_app(
+    settings: Settings,
+    storage: Storage,
+    library: Library,
+    rewrite_days: Callable[[list[datetime]], None] = lambda moments: None,
+) -> FastAPI:
+    """`rewrite_days` keeps the folders like the database when the phone changes something."""
     app = FastAPI(title="Mic", docs_url=None, redoc_url=None, openapi_url=None)
     pairing_limit = AttemptLimit(PAIRING_ATTEMPTS_PER_MINUTE)
+    refusal_limit = AttemptLimit(REFUSALS_PER_MINUTE)
 
     @app.exception_handler(ServiceError)
     async def service_error(_: Request, error: ServiceError) -> JSONResponse:
@@ -92,9 +125,13 @@ def create_app(settings: Settings, storage: Storage, library: Library) -> FastAP
 
     def device(authorization: Annotated[str, Header()] = "") -> UUID:
         scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token:
-            raise Unauthorized
-        return storage.authenticate(token)
+        try:
+            if scheme.lower() != "bearer" or not token:
+                raise Unauthorized
+            return storage.authenticate(token)
+        except Unauthorized:
+            refusal_limit.check()
+            raise
 
     Device = Annotated[UUID, Depends(device)]
 
@@ -114,7 +151,7 @@ def create_app(settings: Settings, storage: Storage, library: Library) -> FastAP
 
     @app.post("/v1/segments/erase", dependencies=[Depends(device)], status_code=204)
     def erase(body: EraseRequest) -> None:
-        library.erase_recordings(body.ids)
+        rewrite_days(library.erase_recordings(body.ids))
 
     @app.put("/v1/segments/{segment_id}")
     async def upload(
@@ -149,7 +186,7 @@ def create_app(settings: Settings, storage: Storage, library: Library) -> FastAP
 
     @app.put("/v1/sent-until", status_code=204)
     def sent_until(body: SentUntilRequest, device_id: Device) -> None:
-        storage.set_sent_until(device_id, body.moment.astimezone(UTC))
+        storage.set_sent_until(device_id, body.moment.astimezone(UTC), body.timezone)
 
     paired = [Depends(device)]
 
@@ -164,11 +201,29 @@ def create_app(settings: Settings, storage: Storage, library: Library) -> FastAP
 
     @app.delete("/v1/conversations/{conversation_id}", dependencies=paired, status_code=204)
     def delete_conversation(conversation_id: UUID) -> None:
-        library.delete(conversation_id)
+        rewrite_days([library.delete(conversation_id)])
 
     @app.put("/v1/conversations/{conversation_id}/speakers/{label}", dependencies=paired)
     def name_speaker(conversation_id: UUID, label: str, body: NameRequest) -> Conversation:
-        library.name_speaker(conversation_id, label, body.name, body.is_owner)
+        rewrite_days(library.name_speaker(conversation_id, label, body.name, body.is_owner))
         return library.conversation(conversation_id)
+
+    @app.get("/v1/days", dependencies=paired)
+    def days(since: date, until: date) -> DaysResponse:
+        return DaysResponse(days=library.reports(since, until))
+
+    @app.get("/v1/status", dependencies=paired)
+    def status() -> StatusResponse:
+        def moment(key: str) -> datetime | None:
+            value = storage.state(key)
+            return datetime.fromisoformat(value) if value else None
+
+        return StatusResponse(
+            waiting_recordings=len(storage.unprocessed()),
+            failed_recordings=storage.failed(),
+            waiting_since=moment("waiting_since"),
+            transcribed_at=moment("transcribed_at"),
+            read_at=moment("read_at"),
+        )
 
     return app

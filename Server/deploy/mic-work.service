@@ -1,0 +1,19 @@
+[Unit]
+Description=Mic: transcribes what arrived and, once a day, reads it
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/mic/server.env
+ExecStart=%h/.local/share/mic/app/.venv/bin/mic-server work
+# However it ended.
+ExecStopPost=%h/.local/share/mic/app/.venv/bin/mic-server release
+# Everything else on this computer goes first.
+Nice=15
+CPUWeight=10
+IOSchedulingClass=idle
+CPUQuota=400%
+MemoryMax=8G
+OOMScoreAdjust=900
+TimeoutStartSec=6h
+NoNewPrivileges=true
+UMask=0077

@@ -6,7 +6,7 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 [[ -f Scripts/local.env ]] && source Scripts/local.env
 : "${MIC_TEAM_ID:?Set MIC_TEAM_ID to your Apple development team in Scripts/local.env}"
 DEVICE="${MIC_DEVICE:?Set MIC_DEVICE in Scripts/local.env to the identifier shown by: xcrun devicectl list devices}"
-export MIC_TEAM_ID
+export MIC_TEAM_ID MIC_HOME_HOST="${MIC_HOME_HOST:-}"
 xcodegen generate --quiet
 xcodebuild -project Mic.xcodeproj -scheme Mic -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath build/DerivedData -allowProvisioningUpdates -quiet build

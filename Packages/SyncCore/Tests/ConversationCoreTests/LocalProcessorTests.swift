@@ -211,6 +211,48 @@ import Testing
     #expect(await reopened.conversation(all[1].id)?.speakers.map(\.name) == ["Eva", "Yo"])
   }
 
+  @Test func aBetterEngineRedoesWhatStillHasAudioAndKeepsTheNames() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (store, library) = try setUp()
+    try await record([1, 10], in: store)
+    func run(_ text: String, _ voice: [Float]) async throws {
+      let recognize = models([1: [("A", text)], 10: [("A", text)]], voices: ["A": voice])
+      try await LocalProcessor(store: store, library: library, recognize: recognize).run(now: day + 3600)
+    }
+    try await run("olá", mine)
+    let first = try #require(await library.conversations().last)
+    _ = try await library.name("A", in: first.id, as: "Yo", isOwner: true)
+    let old = try #require(try store.segments().first)
+    try FileManager.default.removeItem(at: old.url)
+
+    let existing = Set(try store.segments().map(\.id))
+    try await library.redo(ifOlderThan: 2, existing: existing)
+    #expect(await library.conversations().map(\.id) == [first.id], "without audio it cannot be repeated")
+    try await run("hola", [0.98, 0.05, 0])
+    let all = await library.conversations()
+    #expect(all.map { $0.turns[0].text } == ["hola", "olá"])
+    #expect(all.map { $0.speakers[0].isOwner } == [true, true])
+    try await library.redo(ifOlderThan: 2, existing: existing)
+    #expect(await library.conversations().count == 2, "only once")
+  }
+
+  @Test func handingOverKeepsThePeopleAndDeletingForgetsThem() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (store, library) = try setUp()
+    try await record([1, 10], in: store)
+    let recognize = models([1: [("A", "uno")], 10: [("A", "dos")]], voices: ["A": mine])
+    try await LocalProcessor(store: store, library: library, recognize: recognize).run(now: day + 3600)
+    let all = await library.conversations()
+    _ = try await library.name("A", in: all[1].id, as: "Yo", isOwner: true)
+    _ = try await library.delete(all[1].id, keepingVoices: true)
+    #expect(await library.conversations().map { $0.speakers[0].isOwner } == [true])
+    #expect(await library.isProcessed(try #require(try store.segments().first).id), "it is not done again here")
+    _ = try await library.delete(all[0].id)
+    let reopened = try LocalLibrary(folder: folder.appending(path: "library"), key: key)
+    #expect(await reopened.index.people.isEmpty)
+    #expect(await reopened.index.examples?.isEmpty ?? true)
+  }
+
   @Test func deletingErasesTextAndTellsWhichAudioGoes() async throws {
     defer { try? FileManager.default.removeItem(at: folder) }
     let (store, library) = try setUp()

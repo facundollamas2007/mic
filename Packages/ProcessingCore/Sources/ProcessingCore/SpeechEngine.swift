@@ -12,6 +12,11 @@ public actor SpeechEngine {
     var units: MLComputeUnits { self == .neuralEngine ? .cpuAndNeuralEngine : .cpuOnly }
   }
 
+  public enum Language: String, Sendable {
+    case spanish
+    case automatic
+  }
+
   private static let rate = 16_000.0
   /// Audio given to the transcriber at once.
   private static let transcriptionSeconds = 120.0
@@ -25,6 +30,7 @@ public actor SpeechEngine {
   /// Not declared safe to share by its authors. It never leaves this actor, and `isBusy` keeps out a second call.
   private nonisolated(unsafe) let fingerprinter: OfflineDiarizerManager
   private var isBusy = false
+  private var language = Language.spanish
 
   /// `folder` is where `ModelStore` keeps the models.
   public init(folder: URL, hardware: Hardware) async throws {
@@ -56,7 +62,10 @@ public actor SpeechEngine {
         pldaPsi: [], compilationDuration: 0))
   }
 
-  public func recognize(_ clip: Clip) async throws -> Recognition {
+  /// The language is told, not guessed: with muffled audio from a pocket the model mistook it even in long stretches
+  /// and wrote words of other languages. Phrases in English inside a conversation are still understood.
+  public func recognize(_ clip: Clip, language: Language = .spanish) async throws -> Recognition {
+    self.language = language
     guard !isBusy else { throw ProcessingError.busy }
     isBusy = true
     defer { isBusy = false }
@@ -104,10 +113,9 @@ public actor SpeechEngine {
   }
 
   private func transcribe(_ samples: [Float], start: Double, clock: PieceClock) async throws -> [Recognition.Word] {
-    // On a few seconds the model often mistakes the language, so it is told. Longer audio can be in English.
-    let language: CohereAsrConfig.Language? = Double(samples.count) / Self.rate < 8 ? .spanish : nil
     let result = try await transcriber.transcribeLong(
-      audio: samples, models: models, language: language, chunking: .pauseAligned(), skipSilentWindows: true)
+      audio: samples, models: models, language: language == .spanish ? .spanish : nil,
+      chunking: .pauseAligned(), skipSilentWindows: true)
     if result.alignmentError != nil || result.cappedWindows > 0 {
       let seconds = Double(samples.count) / Self.rate
       if seconds > Self.shortSeconds {

@@ -7,6 +7,9 @@ public struct HomeServer: Codable, Equatable, Sendable {
   public let pin: String
   public let deviceID: UUID
   let token: String
+
+  /// Whether it also answers away from home, using mobile data.
+  public var worksAnywhere: Bool { AllowedHost.isOutside(host) }
 }
 
 public enum SyncError: Error, Equatable, Sendable {

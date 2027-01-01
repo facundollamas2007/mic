@@ -171,7 +171,7 @@ def test_a_failure_leaves_everything_to_be_repeated(service: Service) -> None:
     working, models.recognize = models.recognize, lambda _: 1 / 0  # type: ignore[method-assign]
     with pytest.raises(ZeroDivisionError):
         processor.run()
-    assert len(service.storage.unprocessed()) == 10
+    assert len(service.storage.unprocessed()) == 1, "the silent ones are done"
     models.recognize = working  # type: ignore[method-assign]
     assert processor.run() == 1
 

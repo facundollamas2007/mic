@@ -22,6 +22,8 @@ enum ProcessingBenchmark {
     var speakers: [String: Double] = [:]
     var voices = 0
     var transcript = ""
+    /// The same audio letting the model guess the language.
+    var automaticTranscript = ""
     var failure: String?
   }
 
@@ -76,6 +78,9 @@ enum ProcessingBenchmark {
         }
         result.transcript = heard.words.map(\.text).joined(separator: " ")
       }
+      note("comparing")
+      let guessed = try await engine.recognize(clip, language: .automatic)
+      result.automaticTranscript = guessed.words.map(\.text).joined(separator: " ")
       note("done")
     } catch {
       result.failure = String(describing: error)

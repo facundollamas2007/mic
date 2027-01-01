@@ -40,10 +40,16 @@ targets:
       path: App/Resources/Info.plist
       properties:
         CFBundleDisplayName: Mic
+        MICHomeHost: ${MIC_HOME_HOST}
         NSMicrophoneUsageDescription: El micrófono se utiliza para grabar las conversaciones mientras la grabación esté activa. El audio se guarda cifrado en este teléfono.
         NSLocalNetworkUsageDescription: La red local se utiliza para enviar las grabaciones a la computadora vinculada.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          # The address that leads home from outside. The certificate is the computer's own and is pinned, which is
+          # stricter than the check this skips.
+          NSExceptionDomains:
+            ${MIC_HOME_HOST}/32:
+              NSExceptionAllowsInsecureHTTPLoads: true
         CFBundleURLTypes:
           - CFBundleURLName: com.facundollamas.mic.pairing
             CFBundleURLSchemes: [mic-pair]

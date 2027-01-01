@@ -11,21 +11,26 @@ CREATE TABLE IF NOT EXISTS pairings (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS devices (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash BLOB NOT NULL UNIQUE,
-  created_at TEXT NOT NULL, revoked_at TEXT, sent_until TEXT
+  created_at TEXT NOT NULL, revoked_at TEXT, sent_until TEXT, timezone TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS segments (
   id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id), started_at TEXT NOT NULL,
   listening_since TEXT NOT NULL, seconds REAL NOT NULL, is_complete INTEGER NOT NULL,
   bytes INTEGER NOT NULL, sha256 BLOB NOT NULL,
   protected_key BLOB NOT NULL, path TEXT NOT NULL, received_at TEXT NOT NULL, processed_at TEXT,
-  audio_deleted_at TEXT
+  audio_deleted_at TEXT, attempts INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX IF NOT EXISTS segments_by_start ON segments(started_at);
 CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY, started_at TEXT NOT NULL, seconds REAL NOT NULL, content TEXT NOT NULL,
-  updated_at TEXT NOT NULL, analysis TEXT
+  updated_at TEXT NOT NULL, analysis TEXT, reading_attempts INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX IF NOT EXISTS conversations_by_start ON conversations(started_at);
+CREATE TABLE IF NOT EXISTS days (
+  day TEXT PRIMARY KEY, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, overview TEXT NOT NULL,
+  updated_at TEXT NOT NULL, is_stale INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS conversation_segments (
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
   segment_id TEXT NOT NULL REFERENCES segments(id), PRIMARY KEY (conversation_id, segment_id)

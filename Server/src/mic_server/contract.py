@@ -1,12 +1,14 @@
-"""What the phone reads, and what a future analysis will read and write. Versioned: apps depend on it."""
+"""What the phone reads. Versioned: apps depend on it. Twin of `SyncCore/Conversations.swift`."""
 
-from datetime import datetime
-from typing import Protocol
+import re
+from collections.abc import Sequence
+from datetime import date, datetime
+from typing import ClassVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class Model(BaseModel):
@@ -20,6 +22,10 @@ class Speaker(Model):
     is_owner: bool = False
     # True when a person said it, False when the voice matched.
     is_confirmed: bool = False
+
+    @property
+    def display_name(self) -> str:
+        return "Usted" if self.is_owner else self.name or f"Persona {self.label}"
 
 
 class Word(Model):
@@ -55,9 +61,14 @@ class Topic(Model):
     turns: list[int]
 
 
-class Task(Model):
+class Note(Model):
+    """One thing worth finding later: a task, something to talk about, a promise, a date, a fact..."""
+
     text: str
-    due: str | None = None
+    # A speaker label if the person takes part in the conversation, otherwise the name as it was said.
+    person: str | None = None
+    # YYYY-MM-DD if it could be deduced, otherwise the words that were used.
+    when: str | None = None
     turns: list[int]
 
 
@@ -67,15 +78,36 @@ class Fight(Model):
     positions: dict[str, str]
     key_points: list[str]
     outcome: str
+    analysis: str
     turns: list[int]
 
 
 class Analysis(Model):
-    """Every statement cites the turns it comes from, so it can be checked."""
+    """Every statement cites the turns it comes from, so it can be checked.
 
-    topics: list[Topic]
-    tasks: list[Task]
-    fights: list[Fight]
+    Texts name the speakers as {A}, {B}: a name learned later shows up in what was already written.
+    """
+
+    NOTES: ClassVar = ("tasks", "to_discuss", "promises", "decisions", "events", "facts")
+
+    title: str
+    summary: str = ""
+    topics: list[Topic] = []
+    fights: list[Fight] = []
+    tasks: list[Note] = []
+    to_discuss: list[Note] = []
+    promises: list[Note] = []
+    decisions: list[Note] = []
+    events: list[Note] = []
+    facts: list[Note] = []
+
+
+class DayReport(Model):
+    """How a whole day went, in a few sentences. What was found in it is in each conversation."""
+
+    date: date
+    overview: str
+    updated_at: datetime
 
 
 class Summary(Model):
@@ -87,6 +119,8 @@ class Summary(Model):
     speakers: list[Speaker]
     preview: str
     has_gaps: bool
+    # What it was about, once it has been read.
+    title: str | None = None
 
 
 class Conversation(Model):
@@ -98,11 +132,11 @@ class Conversation(Model):
     speakers: list[Speaker]
     turns: list[Turn]
     gaps: list[Gap]
-    # None means nobody analyzed it. No analyzer is connected.
+    # None until the computer reads it, once a day.
     analysis: Analysis | None = None
 
 
-class Analyzer(Protocol):
-    """The slot for an AI that has not been chosen. Nothing implements or calls it."""
-
-    def analyze(self, conversation: Conversation) -> Analysis: ...
+def with_names(text: str, speakers: Sequence[Speaker]) -> str:
+    """The text as it is shown: each {A} becomes the name of that person."""
+    names = {item.label: item.display_name for item in speakers}
+    return re.sub(r"\{([A-Z])\}", lambda found: names.get(found[1], f"Persona {found[1]}"), text)

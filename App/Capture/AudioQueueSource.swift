@@ -64,6 +64,9 @@ final class AudioQueueSource {
       AudioQueueAddPropertyListener(queue, kAudioQueueProperty_IsRunning, Self.runningChanged, onStop.toOpaque()))
   }
 
+  /// Harmless if it is already running or iOS refuses.
+  func nudge() -> OSStatus { queue.map { AudioQueueStart($0, nil) } ?? noErr }
+
   func stop() {
     guard let queue else { return }
     AudioQueueRemovePropertyListener(queue, kAudioQueueProperty_IsRunning, Self.runningChanged, onStop.toOpaque())

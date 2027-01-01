@@ -1,0 +1,16 @@
+[Unit]
+Description=Mic: lets the phone in from outside, through a server with a fixed address that cannot read what passes
+StartLimitIntervalSec=0
+
+[Service]
+# TUNNEL_TO=user@server and TUNNEL_PORT, the one it opens there.
+EnvironmentFile=%h/.config/mic/tunnel.env
+ExecStart=/usr/bin/ssh -F none -NT -i %h/.ssh/mic-tunel -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile=%h/.ssh/known_hosts -o ExitOnForwardFailure=yes \
+  -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
+  -R 0.0.0.0:${TUNNEL_PORT}:127.0.0.1:8720 ${TUNNEL_TO}
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target

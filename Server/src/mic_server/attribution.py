@@ -17,6 +17,8 @@ TURN_PAUSE_MS = 2000
 class SpokenWord:
     text: str
     when: Interval
+    # The time is a guess, so who said it is one too.
+    is_approximate: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +40,7 @@ def attribute(words: Sequence[SpokenWord], activity: Sequence[Activity]) -> list
                 start_ms=round(word.when.start * 1000),
                 end_ms=round(word.when.end * 1000),
                 speaker=speaker,
-                is_uncertain=is_uncertain,
+                is_uncertain=is_uncertain or word.is_approximate,
             )
         )
     return result

@@ -6,7 +6,7 @@ struct ConversationsView: View {
   @Environment(ProcessingController.self) private var processing
 
   private var days: [(day: Date, items: [ConversationSummary])] {
-    Dictionary(grouping: library.summaries) { Calendar.current.startOfDay(for: $0.startedAt) }
+    Dictionary(grouping: library.summaries) { ProcessingPlan.day(of: $0.startedAt) }
       .map { ($0.key, $0.value.sorted { $0.startedAt > $1.startedAt }) }
       .sorted { $0.day > $1.day }
   }
@@ -52,13 +52,13 @@ private struct ConversationRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       HStack {
-        Text(summary.people).font(.headline).lineLimit(1)
+        Text(summary.title ?? summary.people).font(.headline).lineLimit(2)
         Spacer()
         if summary.hasGaps {
           Image(systemName: "waveform.slash").foregroundStyle(.secondary).accessibilityLabel("Con audio perdido")
         }
       }
-      Text(summary.preview).lineLimit(2).foregroundStyle(.secondary)
+      Text(summary.title == nil ? summary.preview : summary.people).lineLimit(2).foregroundStyle(.secondary)
       Text(
         "\(summary.startedAt.formatted(date: .omitted, time: .shortened)), \(CaptureFormat.duration(summary.seconds))"
       )

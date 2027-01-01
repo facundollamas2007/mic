@@ -44,29 +44,81 @@ public struct AudioGap: Codable, Hashable, Sendable {
   }
 }
 
-/// Results of a future AI. Nothing produces them yet.
+/// What matters in a conversation, found by the computer's own language model. Twin of `contract.py`.
+///
+/// Texts name the speakers as {A}, {B}: `Conversation.withNames` shows them, so a name learned later appears in what
+/// was already written.
 public struct Analysis: Codable, Hashable, Sendable {
   public struct Topic: Codable, Hashable, Sendable {
     public let title: String
     public let summary: String
     public let turns: [Int]
   }
-  public struct Task: Codable, Hashable, Sendable {
+  /// A task, something to talk about, a promise, a decision, a date or a fact.
+  public struct Note: Codable, Hashable, Sendable {
     public let text: String
-    public let due: String?
+    /// A speaker label, or the name of someone who was not there.
+    public let person: String?
+    /// YYYY-MM-DD, with the time if it was said. Otherwise, the words that were used.
+    public let when: String?
     public let turns: [Int]
   }
   public struct Fight: Codable, Hashable, Sendable {
     public let trigger: String
+    /// What each speaker held, by label.
     public let positions: [String: String]
     public let keyPoints: [String]
     public let outcome: String
+    public let analysis: String
     public let turns: [Int]
   }
+  /// The kinds of notes, in the order they are shown.
+  public enum Kind: String, CaseIterable, Identifiable, Sendable {
+    case tasks, toDiscuss, promises, decisions, events, facts
+    public var id: Self { self }
+  }
 
-  public let topics: [Topic]
-  public let tasks: [Task]
-  public let fights: [Fight]
+  public var title = ""
+  public var summary = ""
+  public var topics: [Topic] = []
+  public var fights: [Fight] = []
+  public var tasks: [Note] = []
+  public var toDiscuss: [Note] = []
+  public var promises: [Note] = []
+  public var decisions: [Note] = []
+  public var events: [Note] = []
+  public var facts: [Note] = []
+
+  public func notes(_ kind: Kind) -> [Note] {
+    switch kind {
+    case .tasks: tasks
+    case .toDiscuss: toDiscuss
+    case .promises: promises
+    case .decisions: decisions
+    case .events: events
+    case .facts: facts
+    }
+  }
+}
+
+/// How a whole day went, in a few sentences.
+public struct DayReport: Codable, Hashable, Sendable, Identifiable {
+  /// YYYY-MM-DD. The computer decides which day a late night belongs to.
+  public let date: String
+  public let overview: String
+  public let updatedAt: Date
+  public var id: String { date }
+}
+
+/// How the computer's work is going, to explain why something is not here yet.
+public struct ComputerStatus: Codable, Equatable, Sendable {
+  public let waitingRecordings: Int
+  /// It could not process them after several attempts.
+  public let failedRecordings: Int
+  /// Since when it waits for its turn on a graphics card that someone else is using.
+  public let waitingSince: Date?
+  public let transcribedAt: Date?
+  public let readAt: Date?
 }
 
 public struct ConversationSummary: Codable, Hashable, Sendable, Identifiable {
@@ -77,6 +129,8 @@ public struct ConversationSummary: Codable, Hashable, Sendable, Identifiable {
   public let speakers: [Speaker]
   public let preview: String
   public let hasGaps: Bool
+  /// What it was about, once the computer has read it.
+  public var title: String?
 
   public var interval: DateInterval { DateInterval(start: startedAt, duration: max(0, seconds)) }
 }
@@ -121,6 +175,13 @@ public struct Conversation: Codable, Hashable, Sendable, Identifiable {
   }
 
   public func speaker(of turn: Turn) -> Speaker? { speakers.first { $0.label == turn.speaker } }
+
+  /// The text with each {A} replaced. `name` says how a person is shown.
+  public func withNames(_ text: String, name: (Speaker) -> String) -> String {
+    text.replacing(/\{([A-Z])\}/) { found in
+      speakers.first { $0.label == found.output.1 }.map(name) ?? String(found.output.1)
+    }
+  }
 }
 
 enum ContractCoding {
@@ -164,6 +225,19 @@ extension ServerClient {
     try await call("GET", "v1/conversations/\(id.uuidString.lowercased())")
   }
 
+  public func days(from start: Date, to end: Date) async throws -> [DayReport] {
+    struct Answer: Decodable { let days: [DayReport] }
+    let format = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+    let query = [
+      URLQueryItem(name: "since", value: start.formatted(format)),
+      URLQueryItem(name: "until", value: end.formatted(format)),
+    ]
+    let answer: Answer = try await call("GET", "v1/days", query: query)
+    return answer.days
+  }
+
+  public func status() async throws -> ComputerStatus { try await call("GET", "v1/status") }
+
   public func delete(_ id: UUID) async throws {
     try await perform("DELETE", "v1/conversations/\(id.uuidString.lowercased())")
   }
@@ -198,12 +272,15 @@ public actor ConversationCache {
   /// Keeps the list and drops the transcripts of conversations that are no longer in it.
   public func store(_ summaries: [ConversationSummary]) throws {
     try write(summaries, as: "summaries")
-    let kept = Set(summaries.map(\.id.uuidString) + ["summaries"])
+    let kept = Set(summaries.map(\.id.uuidString) + ["summaries", "days"])
     for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
     where !kept.contains(file.deletingPathExtension().lastPathComponent) {
       try FileManager.default.removeItem(at: file)
     }
   }
+
+  public func days() -> [DayReport] { read("days") ?? [] }
+  public func storeDays(_ days: [DayReport]) throws { try write(days, as: "days") }
 
   public func conversation(_ id: UUID) -> Conversation? { read(id.uuidString) }
   public func store(_ conversation: Conversation) throws { try write(conversation, as: conversation.id.uuidString) }

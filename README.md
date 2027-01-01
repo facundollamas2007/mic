@@ -32,11 +32,16 @@ When the paired computer does not answer, the phone transcribes, separates speak
 at night while charging, or at any time with a button. The models (634 MB, pinned by SHA-256) are the only thing it
 downloads. Recordings and results stay on the phone, encrypted. Not yet measured on a real phone.
 
-## Sending recordings home
+## The computer at home
 
-`Server/` is a small service for a computer on the same network. The computer shows a single-use QR, the phone scans it
-and asks for confirmation, and from then on it sends finished recordings over TLS once an hour while the PC answers. The phone accepts only
-the certificate it saw when pairing and only local addresses. Tested end to end on one Mac, not in daily use yet.
+`Server/` is a small service for the person's own Linux computer. The phone pairs once with a single-use code and then
+delivers finished recordings every hour over TLS, accepting only the certificate it saw when pairing. It can be reached on
+the local network, or from outside through one address that passes the sealed traffic on.
+
+The computer transcribes on its graphics card, tells voices apart and recognizes the ones that have a name. Once a day a
+language model on the same computer reads the conversations and files what matters: fights, things to do, things to talk
+about, promises, decisions, dates and facts, each with the exact lines it comes from. Everything ends up on the phone and
+in one folder per day. It shares the card politely: if anything else is using it, the work waits.
 
 ```sh
 cd Server

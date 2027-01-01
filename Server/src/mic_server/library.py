@@ -2,19 +2,22 @@
 
 import struct
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from sqlite3 import Connection
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
 
 from . import people
-from .contract import Analysis, Conversation, Gap, Speaker, Summary, Turn, Word
+from .contract import Analysis, Conversation, DayReport, Gap, Speaker, Summary, Turn, Word, with_names
+from .days import Calendar
 from .errors import NameTaken, NotFound
 from .identity import Identity
 from .storage import Storage
 
 PREVIEW_CHARACTERS = 140
+# A conversation the model cannot read must not turn it on every day.
+READING_ATTEMPTS = 3
 
 
 class _Content(BaseModel):
@@ -66,16 +69,19 @@ class Library:
                 (str(conversation_id), label, self._seal(voice, conversation_id) if voice else None),
             )
         self._match(db, conversation_id, self._known(db))
+        self._forget_report(db, str(conversation_id))
 
     def summaries(self, since: datetime, until: datetime, limit: int = 500) -> list[Summary]:
         with self._database.connect() as db:
             rows = db.execute(
-                "SELECT id, started_at, seconds, content, updated_at FROM conversations"
+                "SELECT id, started_at, seconds, content, updated_at, analysis FROM conversations"
                 " WHERE started_at >= ? AND started_at < ? ORDER BY started_at DESC LIMIT ?",
                 (since.isoformat(), until.isoformat(), limit),
             ).fetchall()
             result: list[Summary] = []
-            for conversation_id, started_at, seconds, raw, updated_at in rows:
+            for conversation_id, started_at, seconds, raw, updated_at, analysis in rows:
+                speakers = self._speakers(db, UUID(conversation_id))
+                title = Analysis.model_validate_json(analysis).title if analysis else None
                 content = _Content.model_validate_json(raw)
                 text = " ".join(turn.text for turn in content.turns[:20])
                 result.append(
@@ -84,7 +90,8 @@ class Library:
                         started_at=datetime.fromisoformat(started_at),
                         updated_at=datetime.fromisoformat(updated_at),
                         seconds=seconds,
-                        speakers=self._speakers(db, UUID(conversation_id)),
+                        speakers=speakers,
+                        title=with_names(title, speakers) if title else None,
                         preview=text[:PREVIEW_CHARACTERS],
                         has_gaps=bool(content.gaps),
                     )
@@ -112,8 +119,11 @@ class Library:
                 analysis=Analysis.model_validate_json(analysis) if analysis else None,
             )
 
-    def delete(self, conversation_id: UUID) -> None:
-        """Erases the text, the voices and the audio, except minutes shared with another conversation."""
+    def delete(self, conversation_id: UUID) -> datetime:
+        """Erases the text, the voices and the audio, except minutes shared with another conversation.
+
+        Returns when it took place.
+        """
         target = str(conversation_id)
         with self._database.connect() as db:
             only_here = [
@@ -125,18 +135,25 @@ class Library:
                     (target, target),
                 ).fetchall()
             ]
-            if db.execute("DELETE FROM conversations WHERE id = ?", (target,)).rowcount == 0:
+            self._forget_report(db, target)
+            row = db.execute(
+                "DELETE FROM conversations WHERE id = ? RETURNING started_at", (target,)
+            ).fetchone()
+            if row is None:
                 raise NotFound
             self._forget_unused_persons(db)
             self._storage.erase_audio(db, only_here)
         self._database.forget()
+        return datetime.fromisoformat(row[0])
 
-    def erase_recordings(self, ids: Sequence[UUID]) -> None:
+    def erase_recordings(self, ids: Sequence[UUID]) -> list[datetime]:
         """For a conversation the person deleted on the phone, which this computer may not have processed yet.
 
         A conversation made here with any of that audio holds the same words, so it goes too. The rest of
         its audio is processed again. Unknown recordings are ignored: the phone no longer has them to send.
+        Returns when the conversations removed here took place.
         """
+        moments: list[datetime] = []
         with self._database.connect() as db:
             known = self._storage.known(db, ids)
             for segment_id in known:
@@ -145,10 +162,125 @@ class Library:
                     (str(segment_id),),
                 ).fetchall():
                     self._storage.process_again(db, target)
-                    db.execute("DELETE FROM conversations WHERE id = ?", (target,))
+                    self._forget_report(db, target)
+                    [started_at] = db.execute(
+                        "DELETE FROM conversations WHERE id = ? RETURNING started_at", (target,)
+                    ).fetchone()
+                    moments.append(datetime.fromisoformat(started_at))
             self._forget_unused_persons(db)
             self._storage.erase_audio(db, known)
         self._database.forget()
+        return moments
+
+    @staticmethod
+    def _forget_report(db: Connection, conversation_id: str) -> None:
+        """The text about that day may tell what is being deleted. It is written again without it."""
+        db.execute(
+            "DELETE FROM days WHERE EXISTS (SELECT 1 FROM conversations"
+            " WHERE id = ? AND started_at >= days.starts_at AND started_at < days.ends_at)",
+            (conversation_id,),
+        )
+
+    # Reading, once a day
+
+    def within(self, start: datetime, end: datetime) -> list[Conversation]:
+        with self._database.connect() as db:
+            rows = db.execute(
+                "SELECT id FROM conversations WHERE started_at >= ? AND started_at < ? ORDER BY started_at",
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+        return [self.conversation(UUID(row[0])) for row in rows]
+
+    def changed_since(self, moment: datetime) -> list[datetime]:
+        """When the conversations that changed since then took place."""
+        with self._database.connect() as db:
+            rows = db.execute(
+                "SELECT started_at FROM conversations WHERE updated_at >= ?", (moment.isoformat(),)
+            ).fetchall()
+        return [datetime.fromisoformat(row[0]) for row in rows]
+
+    def unread(self, before: datetime) -> list[tuple[UUID, datetime]]:
+        with self._database.connect() as db:
+            rows = db.execute(
+                "SELECT id, started_at FROM conversations WHERE analysis IS NULL AND started_at < ?"
+                " AND reading_attempts < ? ORDER BY started_at",
+                (before.isoformat(), READING_ATTEMPTS),
+            ).fetchall()
+        return [(UUID(row[0]), datetime.fromisoformat(row[1])) for row in rows]
+
+    def count_reading(self, conversation_id: UUID, change: int = 1) -> None:
+        with self._database.connect() as db:
+            db.execute(
+                "UPDATE conversations SET reading_attempts = reading_attempts + ? WHERE id = ?",
+                (change, str(conversation_id)),
+            )
+
+    def set_analysis(self, conversation_id: UUID, analysis: Analysis) -> None:
+        with self._database.connect() as db:
+            # The text about that day does not have this yet.
+            self._forget_report(db, str(conversation_id))
+            db.execute(
+                "UPDATE conversations SET analysis = ?, updated_at = ? WHERE id = ?",
+                (analysis.model_dump_json(), datetime.now(UTC).isoformat(), str(conversation_id)),
+            )
+
+    def days_without_report(self, before: datetime, calendar: Calendar) -> set[date]:
+        with self._database.connect() as db:
+            rows = db.execute(
+                "SELECT started_at FROM conversations WHERE analysis IS NOT NULL AND started_at < ?"
+                " AND NOT EXISTS (SELECT 1 FROM days WHERE started_at >= starts_at AND started_at < ends_at)",
+                (before.isoformat(),),
+            ).fetchall()
+        return {calendar.day_of(datetime.fromisoformat(row[0])) for row in rows}
+
+    def stale_days(self) -> set[date]:
+        """Days whose text has names that changed later."""
+        with self._database.connect() as db:
+            return {
+                date.fromisoformat(row[0]) for row in db.execute("SELECT day FROM days WHERE is_stale = 1")
+            }
+
+    def set_report(
+        self, day: date, calendar: Calendar, overview: str, sources: Sequence[Conversation]
+    ) -> bool:
+        """Writing it takes minutes. If something it tells was deleted meanwhile, it is not saved."""
+        start, end = calendar.bounds(day)
+        with self._database.connect() as db:
+            for source in sources:
+                found = db.execute("SELECT 1 FROM conversations WHERE id = ?", (str(source.id),)).fetchone()
+                if found is None:
+                    return False
+            db.execute(
+                "INSERT OR REPLACE INTO days (day, starts_at, ends_at, overview, updated_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (
+                    day.isoformat(),
+                    start.isoformat(),
+                    end.isoformat(),
+                    overview,
+                    datetime.now(UTC).isoformat(),
+                ),
+            )
+        return True
+
+    def report(self, day: date) -> DayReport | None:
+        found = self.reports(day, day)
+        return found[0] if found else None
+
+    def reports(self, first: date, last: date) -> list[DayReport]:
+        with self._database.connect() as db:
+            rows = db.execute(
+                "SELECT day, overview, updated_at FROM days WHERE day BETWEEN ? AND ? ORDER BY day DESC",
+                (first.isoformat(), last.isoformat()),
+            ).fetchall()
+        return [
+            DayReport(
+                date=date.fromisoformat(row[0]),
+                overview=row[1],
+                updated_at=datetime.fromisoformat(row[2]),
+            )
+            for row in rows
+        ]
 
     @staticmethod
     def _forget_unused_persons(db: Connection) -> None:
@@ -156,9 +288,13 @@ class Library:
             "DELETE FROM persons WHERE id NOT IN (SELECT person_id FROM speakers WHERE person_id IS NOT NULL)"
         )
 
-    def name_speaker(self, conversation_id: UUID, label: str, name: str, is_owner: bool) -> None:
-        """Says who a voice is. Every other conversation is matched again with what was learned."""
+    def name_speaker(self, conversation_id: UUID, label: str, name: str, is_owner: bool) -> list[datetime]:
+        """Says who a voice is. Every other conversation is matched again with what was learned.
+
+        Returns when the conversations that changed took place.
+        """
         with self._database.connect() as db:
+            before = self._who_is_where(db)
             if (
                 db.execute(
                     "SELECT 1 FROM speakers WHERE conversation_id = ? AND label = ?",
@@ -180,8 +316,29 @@ class Library:
                 (person, str(conversation_id), label),
             )
             known = self._known(db)
-            for (other,) in db.execute("SELECT id FROM conversations").fetchall():
+            conversations = db.execute("SELECT id, started_at FROM conversations").fetchall()
+            for other, _ in conversations:
                 self._match(db, UUID(other), known)
+            after = self._who_is_where(db)
+            changed = [
+                started_at for other, started_at in conversations if before.get(other) != after.get(other)
+            ]
+            # Written again with the next reading: one name is not worth turning on the model.
+            db.executemany(
+                "UPDATE days SET is_stale = 1 WHERE ? >= starts_at AND ? < ends_at",
+                [(started_at, started_at) for started_at in changed],
+            )
+        return [datetime.fromisoformat(started_at) for started_at in changed]
+
+    @staticmethod
+    def _who_is_where(db: Connection) -> dict[str, list[tuple[str, str]]]:
+        found: dict[str, list[tuple[str, str]]] = {}
+        for conversation_id, label, name in db.execute(
+            "SELECT conversation_id, label, name FROM speakers JOIN persons ON persons.id = person_id"
+            " ORDER BY conversation_id, label"
+        ):
+            found.setdefault(conversation_id, []).append((label, name))
+        return found
 
     def _person(self, db: Connection, name: str, is_owner: bool) -> str:
         if is_owner:

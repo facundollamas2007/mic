@@ -29,6 +29,7 @@ final class CaptureController {
   @ObservationIgnored private var hasLaunched = false
   @ObservationIgnored private var verification: Task<Void, Never>?
   @ObservationIgnored private var extraTime = UIBackgroundTaskIdentifier.invalid
+  @ObservationIgnored private var engineStartedAt: TimeInterval = 0
   @ObservationIgnored private var lastPower = ProcessPower.current()
   @ObservationIgnored private var consumer: Task<Void, Never>?
   @ObservationIgnored private var journalWrites: Task<Void, Never>?
@@ -157,6 +158,7 @@ final class CaptureController {
     switch effect {
     case .startEngine: startEngine { try $0.start() }
     case .restartEngine: startEngine { try $0.restart() }
+    case .nudgeEngine: note("no audio, kept the microphone open, status \(microphone.nudge())")
     case .stopEngine: phase.isWanted ? microphone.stop() : microphone.release()
     case .scheduleRetry(let seconds):
       retry?.cancel()
@@ -207,6 +209,7 @@ final class CaptureController {
       } catch { self?.storageFailed(error) }
     }
     record(JournalEntry(date: .now, kind: .routeChanged, detail: microphone.routeDescription))
+    engineStartedAt = ProcessInfo.processInfo.systemUptime
     send(.engineStarted)
   }
 
@@ -248,6 +251,9 @@ final class CaptureController {
   private func apply(_ verdict: SignalMonitor.Verdict) {
     switch verdict {
     case .healthy: send(.inputReceived)
+    case .lost(.stalledInput):
+      let age = ProcessInfo.processInfo.systemUptime - engineStartedAt
+      send(.inputStalled(engineAge: age, canReopen: UIApplication.shared.applicationState == .active))
     case .lost(let reason): send(.inputLost(reason))
     }
   }

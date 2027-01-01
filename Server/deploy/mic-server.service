@@ -1,0 +1,16 @@
+[Unit]
+Description=Mic: receives recordings from the phone
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/mic/server.env
+ExecStart=%h/.local/share/mic/app/.venv/bin/mic-server serve
+Restart=always
+RestartSec=5
+MemoryMax=1G
+CPUWeight=20
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

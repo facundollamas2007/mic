@@ -6,20 +6,36 @@ requires-python = ">=3.12"
 dependencies = [
   "cryptography>=51.0.1",
   "fastapi>=0.170.3",
+  "httpx>=0.29.0",
   "pydantic-settings>=2.16.4",
   "segno>=1.6.6",
   "uvicorn>=0.58.0",
+]
+
+[project.optional-dependencies]
+# Only the computer with the graphics card needs these.
+models = [
+  "av>=19.2.0",
+  "kaldi-native-fbank>=1.24.0",
+  "numpy>=2.6.0",
+  "onnxruntime>=1.32.0",
+  "transcribe-cpp==0.6.0",
+  "transcribe-cpp-native-cu12==0.6.0; sys_platform == 'linux'",
 ]
 
 [project.scripts]
 mic-server = "mic_server.cli:main"
 
 [dependency-groups]
-dev = ["httpx>=0.29.0", "mypy>=2.5.0", "pytest>=9.2.0", "ruff>=0.17.8"]
+dev = ["mypy>=2.5.0", "pytest>=9.2.0", "ruff>=0.17.8"]
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]
 build-backend = "uv_build"
+
+# PyPI only has an empty placeholder. This is the build from the project's own release.
+[tool.uv.sources]
+transcribe-cpp-native-cu12 = { url = "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe_cpp_native_cu12-0.6.0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl" }
 
 [tool.ruff]
 line-length = 110
@@ -27,7 +43,13 @@ line-length = 110
 select = ["E", "F", "I", "B", "UP", "S", "ANN", "RUF"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]
+# The instructions for the model are prose.
+"src/mic_server/reader.py" = ["E501"]
 
 [tool.mypy]
 strict = true
 packages = ["mic_server"]
+[[tool.mypy.overrides]]
+module = ["kaldi_native_fbank", "onnxruntime", "transcribe_cpp", "av", "av.*"]
+ignore_missing_imports = true
+follow_imports = "skip"

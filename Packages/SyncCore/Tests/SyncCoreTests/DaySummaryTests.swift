@@ -40,23 +40,25 @@ import Testing
     #expect(day.talkSeconds == 61, "people talking at once are not counted twice")
     #expect(day.lostSeconds == 30)
     #expect(day.analyzed == 0)
-    #expect(day.topics.isEmpty && day.tasks.isEmpty && day.fights.isEmpty)
+    #expect(day.topics.isEmpty && day.notes(.tasks).isEmpty && day.fights.isEmpty)
   }
 
   @Test func bringsTogetherTheFindingsOfEveryConversation() {
     func analysis(_ name: String, fights: [Analysis.Fight] = []) -> Analysis {
       Analysis(
-        topics: [.init(title: name, summary: "", turns: [0])], tasks: [.init(text: "Llamar", due: nil, turns: [0])],
-        fights: fights)
+        title: name, topics: [.init(title: name, summary: "", turns: [0])], fights: fights,
+        tasks: [.init(text: "Llamar", person: nil, when: nil, turns: [0])])
     }
-    let fight = Analysis.Fight(trigger: "x", positions: ["A": "y"], keyPoints: ["z"], outcome: "w", turns: [0])
+    let fight = Analysis.Fight(
+      trigger: "x", positions: ["A": "y"], keyPoints: ["z"], outcome: "w", analysis: "v", turns: [0])
     let late = conversation(hour: 20, [me], [("A", 0, 1)], analysis: analysis("Cena", fights: [fight]))
     let early = conversation(hour: 8, [me], [("A", 0, 1)], analysis: analysis("Techo"))
     let day = DaySummary([late, early, conversation(hour: 12, [me], [("A", 0, 1)])])
     #expect(day.topics.map(\.item.title) == ["Techo", "Cena"])
-    #expect(day.tasks.map(\.conversation) == [early.id, late.id], "equal tasks from two conversations stay apart")
-    #expect(Set(day.tasks.map(\.id)).count == 2)
-    #expect(day.fights.first?.conversation == late.id)
+    #expect(
+      day.notes(.tasks).map(\.conversation.id) == [early.id, late.id], "equal tasks from two conversations stay apart")
+    #expect(Set(day.notes(.tasks).map(\.id)).count == 2)
+    #expect(day.fights.first?.conversation.id == late.id)
     #expect(day.analyzed == 2)
   }
 }

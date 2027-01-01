@@ -29,6 +29,8 @@ struct EndToEndTests {
     let found = try await client.conversation(summary.id)
     #expect(found.turns.map(\.text) == ["hola", "buenas"])
     #expect(found.analysis == nil)
+    #expect(try await client.days(from: day, to: day).isEmpty)
+    #expect(try await client.status().waitingSince == nil)
     let named = try await client.name(found.speakers[1], in: found.id, as: "Ana María", isOwner: false)
     #expect(named.speakers.map(\.name) == [nil, "Ana María"])
     await #expect(throws: SyncError.rejected(status: 409)) {

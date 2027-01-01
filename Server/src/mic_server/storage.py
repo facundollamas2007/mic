@@ -18,6 +18,9 @@ from .errors import PairingRejected, SegmentConflict, StorageFull, Unauthorized
 from .identity import Identity
 from .timeline import Interval
 
+# What makes the models fail every time must not hold back the rest, nor take the card every hour.
+TRANSCRIPTION_ATTEMPTS = 3
+
 
 @dataclass(frozen=True, slots=True)
 class StoredSegment:
@@ -158,10 +161,51 @@ class Storage:
         key = self._identity.reveal(protected, segment_id.bytes)
         return segments.parse((self._folder / path).read_bytes(), key)
 
-    def set_sent_until(self, device_id: UUID, moment: datetime) -> None:
-        """The phone has nothing left to send from before this moment."""
+    def set_sent_until(self, device_id: UUID, moment: datetime, timezone: str | None = None) -> None:
+        """The phone has nothing left to send from before this moment, and lives in this time zone."""
         with self.database.connect() as db:
-            db.execute("UPDATE devices SET sent_until = ? WHERE id = ?", (moment.isoformat(), str(device_id)))
+            db.execute(
+                "UPDATE devices SET sent_until = ?, timezone = COALESCE(?, timezone) WHERE id = ?",
+                (moment.isoformat(), timezone, str(device_id)),
+            )
+
+    def timezone(self) -> str | None:
+        """Where the person is now, according to the phone that wrote last."""
+        with self.database.connect() as db:
+            row = db.execute(
+                "SELECT timezone FROM devices WHERE timezone IS NOT NULL AND revoked_at IS NULL"
+                " ORDER BY sent_until DESC LIMIT 1"
+            ).fetchone()
+        return str(row[0]) if row else None
+
+    def last_delivery(self) -> str:
+        """Changes whenever the phone sends something or says it has nothing else."""
+        with self.database.connect() as db:
+            [received] = db.execute("SELECT max(received_at) FROM segments").fetchone()
+        return f"{received}|{self.sent_until()}"
+
+    def audio_files(self, start: datetime, end: datetime) -> list[Path]:
+        with self.database.connect() as db:
+            rows = db.execute(
+                "SELECT path FROM segments WHERE audio_deleted_at IS NULL"
+                " AND started_at >= ? AND started_at < ? ORDER BY started_at",
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+        return [self._folder / row[0] for row in rows]
+
+    # Notes the work leaves for the next run and for the phone
+
+    def state(self, key: str) -> str | None:
+        with self.database.connect() as db:
+            row = db.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
+        return str(row[0]) if row else None
+
+    def set_state(self, key: str, value: str | None) -> None:
+        with self.database.connect() as db:
+            if value is None:
+                db.execute("DELETE FROM state WHERE key = ?", (key,))
+            else:
+                db.execute("INSERT OR REPLACE INTO state VALUES (?, ?)", (key, value))
 
     def sent_until(self) -> float:
         """Unix time up to which the audio is known to be here. Zero if no phone has said so."""
@@ -169,11 +213,18 @@ class Storage:
             [value] = db.execute("SELECT max(sent_until) FROM devices WHERE revoked_at IS NULL").fetchone()
         return datetime.fromisoformat(value).timestamp() if value else 0.0
 
+    def heard_until(self) -> float:
+        """Unix time at which the newest recording ends, processed or not."""
+        with self.database.connect() as db:
+            rows = db.execute("SELECT started_at, seconds FROM segments").fetchall()
+        return max((datetime.fromisoformat(row[0]).timestamp() + row[1] for row in rows), default=0.0)
+
     def unprocessed(self) -> list[StoredSegment]:
         with self.database.connect() as db:
             rows = db.execute(
                 "SELECT id, started_at, seconds, listening_since FROM segments WHERE processed_at IS NULL"
-                " AND audio_deleted_at IS NULL ORDER BY started_at"
+                " AND audio_deleted_at IS NULL AND attempts < ? ORDER BY started_at",
+                (TRANSCRIPTION_ATTEMPTS,),
             ).fetchall()
         result: list[StoredSegment] = []
         for segment_id, started_at, seconds, since in rows:
@@ -202,6 +253,37 @@ class Storage:
             " (SELECT segment_id FROM conversation_segments WHERE conversation_id = ?)",
             (conversation_id,),
         )
+        # There is work to do even if the phone sends nothing else.
+        db.execute("DELETE FROM state WHERE key = 'transcribed_delivery'")
+
+    def begin_attempt(self, ids: Iterable[UUID]) -> None:
+        """Written before the models start, so it also counts if they take the whole program down."""
+        with self.database.connect() as db:
+            db.executemany(
+                "UPDATE segments SET attempts = attempts + 1 WHERE id = ?", [(str(item),) for item in ids]
+            )
+
+    def cancel_attempt(self, ids: Iterable[UUID]) -> None:
+        with self.database.connect() as db:
+            db.executemany(
+                "UPDATE segments SET attempts = max(0, attempts - 1) WHERE id = ?",
+                [(str(item),) for item in ids],
+            )
+
+    def failed(self) -> int:
+        """Recordings the models could not process after every attempt."""
+        with self.database.connect() as db:
+            [count] = db.execute(
+                "SELECT count(*) FROM segments WHERE processed_at IS NULL AND audio_deleted_at IS NULL"
+                " AND attempts >= ?",
+                (TRANSCRIPTION_ATTEMPTS,),
+            ).fetchone()
+        return int(count)
+
+    def retry_failed(self) -> None:
+        with self.database.connect() as db:
+            db.execute("UPDATE segments SET attempts = 0 WHERE processed_at IS NULL")
+            db.execute("DELETE FROM state WHERE key = 'transcribed_delivery'")
 
     @staticmethod
     def is_any_erased(db: sqlite3.Connection, ids: Iterable[UUID]) -> bool:

@@ -41,6 +41,10 @@ class Recognition:
     voices: Mapping[str, people.Voiceprint] = field(default_factory=dict)
 
 
+class ModelsUnavailable(Exception):
+    """The card or the models failed, not the recording: it must not count against it."""
+
+
 class SpeechDetector(Protocol):
     def detect(self, segment: Segment) -> Sequence[Interval]: ...
 
@@ -68,7 +72,7 @@ class Processor:
             return 0
         # The phone skips silence, so the end of the last segment does not say how long ago
         # the talking stopped.
-        known_until = max(self._storage.sent_until(), *(item.when.end for item in pending))
+        known_until = max(self._storage.sent_until(), self._storage.heard_until())
         speech = {item.id: self._speech(item) for item in pending}
         candidates = split_at_silences(part for parts in speech.values() for part in parts)
         is_open = (
@@ -77,10 +81,27 @@ class Processor:
         held = candidates.pop() if is_open else None
 
         # Silent minutes inside a conversation belong to it; leaving them out would look like lost audio.
-        stored = sum(
-            self._store([item for item in pending if candidate.overlap(item.when) > 0])
-            for candidate in candidates
-        )
+        stored, failures_in_a_row = 0, 0
+        failure: Exception | None = None
+        tried: list[UUID] = []
+        for candidate in candidates:
+            members = [item for item in pending if candidate.overlap(item.when) > 0]
+            ids = [item.id for item in members]
+            try:
+                stored += self._store(members)
+                failures_in_a_row = 0
+            except ModelsUnavailable as error:
+                self._storage.cancel_attempt(ids)
+                failure = failure or error
+                break
+            except Exception as error:
+                failure = failure or error
+                failures_in_a_row += 1
+                # One can be a strange recording. Two in a row mean the problem is not in them.
+                if failures_in_a_row == 2:
+                    self._storage.cancel_attempt(tried + ids)
+                    break
+                tried = ids
         silent = [
             item.id
             for item in pending
@@ -88,6 +109,8 @@ class Processor:
         ]
         with self._storage.database.connect() as db:
             self._storage.mark_processed(db, silent)
+        if failure is not None:
+            raise failure
         return stored
 
     def _speech(self, item: StoredSegment) -> list[Interval]:
@@ -107,6 +130,7 @@ class Processor:
             return None
 
     def _store(self, members: Sequence[StoredSegment]) -> int:
+        self._storage.begin_attempt(item.id for item in members)
         origin = members[0].when.start
         readable = [(item, segment) for item in members if (segment := self._read(item)) is not None]
         kept = {item for item, _ in readable}

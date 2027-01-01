@@ -14,14 +14,14 @@ public final class ServerClient: Sendable {
   }
 
   private init(host: String, port: Int, pin: String, token: String?) throws {
-    guard LocalNetwork.contains(host), let base = URL(string: "https://\(host):\(port)") else {
+    guard AllowedHost.contains(host), let base = URL(string: "https://\(host):\(port)") else {
       throw SyncError.invalidResponse
     }
     self.base = base
     self.token = token
     gate = CertificateGate(pin: pin)
     let configuration = URLSessionConfiguration.ephemeral
-    configuration.allowsCellularAccess = false
+    configuration.allowsCellularAccess = AllowedHost.isOutside(host)
     configuration.timeoutIntervalForRequest = 20
     configuration.httpCookieStorage = nil
     configuration.urlCache = nil
@@ -78,7 +78,10 @@ public final class ServerClient: Sendable {
 
   /// Tells the PC that nothing older than `moment` is left to send, so it can close the last conversation.
   func reportSent(until moment: Date) async throws {
-    let body = try JSONEncoder().encode(["moment": moment.formatted(.iso8601)])
+    // The computer needs to know where the person is to tell which day something was said.
+    let body = try JSONEncoder().encode([
+      "moment": moment.formatted(.iso8601), "timezone": TimeZone.current.identifier,
+    ])
     try await perform("PUT", "v1/sent-until", body: body)
   }
 

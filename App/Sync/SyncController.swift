@@ -7,7 +7,7 @@ import UIKit
 
 /// Sends recordings to the paired PC once an hour while it answers, or when the person asks.
 ///
-/// The phone is awake all day because it records, and an hour of voices is a few megabytes over WiFi, so this does not
+/// The phone is awake all day because it records, and an hour of voices is about ten megabytes, so this does not
 /// wait for the charger. Uploads run inside the app instead of in a system background session because the app is already awake
 /// all day while it records. If recording is paused, sending waits until the app is opened.
 @MainActor
@@ -17,7 +17,7 @@ final class SyncController {
 
   enum Status: Equatable {
     case notPaired
-    case waitingForWiFi
+    case waitingForNetwork
     case computerUnreachable
     case sending(Uploader.Progress)
     case upToDate(Date)
@@ -38,7 +38,11 @@ final class SyncController {
   @ObservationIgnored private var uploader: Uploader?
   @ObservationIgnored private var run: Task<Void, Never>?
   @ObservationIgnored private var isOnWiFi = false
-  @ObservationIgnored private let network = NWPathMonitor(requiredInterfaceType: .wifi)
+  @ObservationIgnored private var isOnline = false
+  @ObservationIgnored private let wifi = NWPathMonitor(requiredInterfaceType: .wifi)
+  @ObservationIgnored private let anyNetwork = NWPathMonitor()
+  /// Called after each delivery.
+  @ObservationIgnored var onDelivery: @MainActor () async -> Void = {}
   @ObservationIgnored private let log = Logger(subsystem: "com.facundollamas.mic", category: "sync")
 
   private init() {}
@@ -84,7 +88,7 @@ final class SyncController {
       sync()
     } catch SyncError.unreachable {
       status = .failed(
-        "No se pudo contactar a la computadora. Compruebe que esté encendida y en la misma red, y escanee el código nuevamente."
+        "No se pudo contactar a la computadora. Compruebe que esté encendida y que ambos dispositivos estén en la misma red, y escanee el código nuevamente."
       )
     } catch { report(error) }
   }
@@ -120,10 +124,13 @@ final class SyncController {
     sync(now: true)
   }
 
-  /// `now` does not wait for the hour, but never skips the WiFi.
+  /// At home it only uses WiFi. With an address that answers from anywhere it also uses mobile data.
+  private var canSend: Bool { server?.worksAnywhere == true ? isOnline : isOnWiFi }
+
+  /// `now` does not wait for the hour, but never skips the network rules.
   func sync(now: Bool = false) {
     guard let server, let uploader, run == nil else { return }
-    guard isOnWiFi, now || ProcessingPlan.isSendingDue(last: lastSent) else { return showWaiting() }
+    guard canSend, now || ProcessingPlan.isSendingDue(last: lastSent) else { return showWaiting() }
     run = Task {
       defer { run = nil }
       do {
@@ -131,10 +138,11 @@ final class SyncController {
         guard await client.isReachable() else { throw SyncError.unreachable }
         try await uploader.run(
           with: client,
-          shouldContinue: { await self.isOnWiFi && !Task.isCancelled },
+          shouldContinue: { await self.canSend && !Task.isCancelled },
           onProgress: { await self.show($0) })
-        if isOnWiFi, !Task.isCancelled { lastSent = .now }
+        if canSend, !Task.isCancelled { lastSent = .now }
         showWaiting()
+        await onDelivery()
       } catch is CancellationError {} catch { report(error) }
       pending = (try? await uploader.pendingCount()) ?? pending
     }
@@ -156,8 +164,8 @@ final class SyncController {
   }
 
   private func showWaiting() {
-    if !isOnWiFi {
-      status = .waitingForWiFi
+    if !canSend {
+      status = .waitingForNetwork
     } else if let lastSent, !ProcessingPlan.isSendingDue(last: lastSent) {
       status = .upToDate(lastSent)
     }
@@ -174,14 +182,22 @@ final class SyncController {
   }
 
   private func observe() {
-    network.pathUpdateHandler = { [weak self] path in
+    wifi.pathUpdateHandler = { [weak self] path in
       let connected = path.status == .satisfied
       Task { @MainActor in
         self?.isOnWiFi = connected
         self?.sync()
       }
     }
-    network.start(queue: .main)
+    anyNetwork.pathUpdateHandler = { [weak self] path in
+      let connected = path.status == .satisfied
+      Task { @MainActor in
+        self?.isOnline = connected
+        self?.sync()
+      }
+    }
+    wifi.start(queue: .main)
+    anyNetwork.start(queue: .main)
     Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: Self.interval, tolerance: .seconds(60))

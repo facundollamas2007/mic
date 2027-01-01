@@ -5,6 +5,7 @@ public enum ProcessingPlan {
   public static let sendingInterval: TimeInterval = 3600
   static let nightStart = 21
   static let nightEnd = 9
+  static let dayStart = 5
 
   public static func isSendingDue(last: Date?, now: Date = .now) -> Bool {
     guard let last else { return true }
@@ -15,6 +16,12 @@ public enum ProcessingPlan {
   public static func isNight(_ date: Date = .now, calendar: Calendar = .current) -> Bool {
     let hour = calendar.component(.hour, from: date)
     return hour >= nightStart || hour < nightEnd
+  }
+
+  /// The day a moment belongs to for the person: until five in the morning it is still the day before. The computer
+  /// uses the same hour (`day_starts_at`).
+  public static func day(of moment: Date, calendar: Calendar = .current) -> Date {
+    calendar.startOfDay(for: calendar.date(byAdding: .hour, value: -dayStart, to: moment) ?? moment)
   }
 
   /// `date` itself if it is already night.

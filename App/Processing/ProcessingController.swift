@@ -46,6 +46,8 @@ final class ProcessingController {
   private static let runningKey = "nightRunInProgress"
   private static let suspendedKey = "nightRunsSuspended"
   private static let pause: TimeInterval = 1800
+  /// Raise it when transcription improves, to redo the conversations whose audio is still on the phone.
+  private static let engineVersion = 2
 
   @ObservationIgnored private let sync: SyncController
   @ObservationIgnored private var opening: Task<Void, Never>?
@@ -87,9 +89,11 @@ final class ProcessingController {
       let key = try KeyVault.masterKey()
       let folder = URL.applicationSupportDirectory
       models = try ModelStore(folder: folder.appending(path: "Models"))
-      library = try await Task.detached {
+      let library = try await Task.detached {
         try LocalLibrary(folder: folder.appending(path: "LocalConversations"), key: key)
       }.value
+      try await library.redo(ifOlderThan: Self.engineVersion, existing: Set(try store.segments().map(\.id)))
+      self.library = library
       self.store = store
     } catch { fail("No se pudieron abrir las conversaciones guardadas en este teléfono.", error) }
     scheduleNight()
