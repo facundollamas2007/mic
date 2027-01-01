@@ -13,7 +13,7 @@ from zoneinfo import available_timezones
 from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StringConstraints, field_validator
 
 from . import segments
 from .config import Settings
@@ -37,8 +37,17 @@ class PairResponse(BaseModel):
     token: str
 
 
+def _known_zone(value: str | None) -> str | None:
+    return value if value in available_timezones() else None
+
+
+# Where the phone is. An unknown one is ignored: it must not stop a delivery.
+TimeZone = Annotated[Annotated[str, StringConstraints(max_length=60)] | None, AfterValidator(_known_zone)]
+
+
 class MissingRequest(BaseModel):
     ids: Annotated[list[UUID], Field(max_length=500)]
+    timezone: TimeZone = None
 
 
 class MissingResponse(BaseModel):
@@ -55,12 +64,7 @@ class StoredResponse(BaseModel):
 
 class SentUntilRequest(BaseModel):
     moment: AwareDatetime
-    timezone: Annotated[str, StringConstraints(max_length=60)] | None = None
-
-    @field_validator("timezone")
-    @classmethod
-    def known_zone(cls, value: str | None) -> str | None:
-        return value if value in available_timezones() else None
+    timezone: TimeZone = None
 
     @field_validator("moment")
     @classmethod
@@ -145,8 +149,10 @@ def create_app(
         device_id, token = storage.pair(body.code, body.device_name)
         return PairResponse(device_id=device_id, token=token)
 
-    @app.post("/v1/segments/missing", dependencies=[Depends(device)])
-    def missing(body: MissingRequest) -> MissingResponse:
+    @app.post("/v1/segments/missing")
+    def missing(body: MissingRequest, device_id: Device) -> MissingResponse:
+        # Before anything arrives, because what arrives is filed by the hour of the person.
+        storage.set_timezone(device_id, body.timezone)
         return MissingResponse(missing=storage.missing(body.ids))
 
     @app.post("/v1/segments/erase", dependencies=[Depends(device)], status_code=204)

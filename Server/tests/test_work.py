@@ -130,6 +130,7 @@ class TestReader:
         assert [(item.text, item.turns) for item in found.tasks] == [("Pagar la luz", [0])]
         assert found.facts == []
         text = asked[0]["messages"][1]["content"]
+        assert asked[0]["reasoning_effort"] == "low"
         assert "A es el dueño del teléfono; B es Ana" in text
         assert "[1] B (?): dale" in text
         assert "martes 2026-12-29 10:00" in text, "the hour of the person, not UTC"
@@ -318,7 +319,7 @@ def home(service: Service, tmp_path: Path) -> Home:
     return Home(service, tmp_path / "Mic")
 
 
-LONG = " ".join(["palabra"] * 12)
+LONG = " ".join(["palabra"] * 30)
 
 
 def test_transcribes_at_once_and_reads_the_next_morning(home: Home) -> None:
@@ -483,6 +484,18 @@ def test_a_deleted_conversation_leaves_the_folder_and_the_summary(home: Home) ->
     worker.run(NEXT_MORNING)
     report = library.report(DAY)
     assert report is not None and "secreto" not in report.overview
+
+
+def test_the_phone_says_where_it_is_before_sending(service: Service) -> None:
+    headers = service.pair()
+    for zone, known in [
+        ("America/Santiago", "America/Santiago"),
+        ("Nowhere", "America/Santiago"),
+        (None, "America/Santiago"),
+    ]:
+        body = {"ids": [], "timezone": zone}
+        assert service.client.post("/v1/segments/missing", json=body, headers=headers).status_code == 200
+        assert service.storage.timezone() == known
 
 
 def test_the_phone_reads_the_days(home: Home) -> None:

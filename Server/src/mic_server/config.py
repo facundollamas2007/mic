@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     # Where each day gets its folder, to open and read.
     days_dir: Path = Path.home() / "Mic"
     models_dir: Path = Path.home() / ".local/share/mic/models"
+    # Where the person lives. Used until the phone says where it is.
+    home_zone: str = "UTC"
     day_starts_at: int = Field(default=5, ge=0, le=12)
     # When the day before is read. The phone still sends the end of it in the meantime.
     reading_hour: int = Field(default=6, ge=0, le=23)

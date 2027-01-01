@@ -20,7 +20,7 @@ from .storage import Storage
 log = logging.getLogger(__name__)
 
 # A greeting or a loose phrase has nothing to summarize.
-WORTH_READING_WORDS = 12
+WORTH_READING_WORDS = 30
 
 
 class Worker:

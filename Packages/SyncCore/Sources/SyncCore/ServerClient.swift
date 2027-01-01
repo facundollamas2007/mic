@@ -60,8 +60,13 @@ public final class ServerClient: Sendable {
   }
 
   func missing(_ ids: [UUID]) async throws -> Set<UUID> {
+    struct Question: Encodable {
+      let ids: [UUID]
+      /// The computer files what was said by the hour of the person.
+      let timezone = TimeZone.current.identifier
+    }
     struct Answer: Decodable { let missing: [UUID] }
-    let answer: Answer = try await post("v1/segments/missing", ["ids": ids])
+    let answer: Answer = try await post("v1/segments/missing", Question(ids: ids))
     return Set(answer.missing)
   }
 

@@ -26,9 +26,6 @@ from .reader import LocalModel
 from .storage import Storage
 from .work import Worker
 
-# If the phone never said where it is.
-DEFAULT_ZONE = "UTC"
-
 
 def pairing_link(settings: Settings, identity: Identity, code: str) -> str:
     port = settings.public_port or settings.port
@@ -72,7 +69,7 @@ def worker(settings: Settings, storage: Storage, library: Library) -> Worker:
         storage,
         library,
         DayFolders(settings.days_dir),
-        Calendar(ZoneInfo(storage.timezone() or DEFAULT_ZONE), settings.day_starts_at),
+        Calendar(ZoneInfo(storage.timezone() or settings.home_zone), settings.day_starts_at),
         settings.reading_hour,
         transcribe_in_its_turn,
         (lambda: local_model(settings)) if settings.model_unit else None,

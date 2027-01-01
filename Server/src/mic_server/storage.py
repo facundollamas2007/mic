@@ -171,6 +171,11 @@ class Storage:
                 (moment.isoformat(), timezone, str(device_id)),
             )
 
+    def set_timezone(self, device_id: UUID, timezone: str | None) -> None:
+        if timezone is not None:
+            with self.database.connect() as db:
+                db.execute("UPDATE devices SET timezone = ? WHERE id = ?", (timezone, str(device_id)))
+
     def timezone(self) -> str | None:
         """Where the person is now, according to the phone that wrote last."""
         with self.database.connect() as db:

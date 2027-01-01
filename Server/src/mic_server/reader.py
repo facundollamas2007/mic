@@ -24,6 +24,8 @@ log = logging.getLogger(__name__)
 # Someone who asked something this recently is probably still working with it.
 QUIET_SECONDS = 300
 ANSWER_TOKENS = 24_000
+# Most talks last a minute or two, and thinking long about them takes longer than having them.
+LONG_TALK_WORDS = 500
 DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 RULES = """Usted lee la transcripción automática de una conversación real y extrae lo que importa.
@@ -76,7 +78,9 @@ class Reader:
 
     def read(self, conversation: Conversation, zone: ZoneInfo) -> Analysis:
         """`zone` is where the person is: without it, "mañana" said at night would be the wrong day."""
-        found = self._ask(RULES, _transcript(conversation, zone), Analysis)
+        words = sum(len(item.text.split()) for item in conversation.turns)
+        effort = "low" if words < LONG_TALK_WORDS else "high"
+        found = self._ask(RULES, _transcript(conversation, zone), Analysis, effort)
         return _checked(found, {item.id for item in conversation.turns})
 
     def overview(self, conversations: Sequence[Conversation], zone: ZoneInfo) -> str:
@@ -86,7 +90,7 @@ class Reader:
             for item in conversations
             if item.analysis
         ]
-        return self._ask(DAY_RULES, "\n\n".join(parts), _Overview).overview
+        return self._ask(DAY_RULES, "\n\n".join(parts), _Overview, "high").overview
 
     def status(self) -> dict[str, int]:
         answer = self._http.get("/v1/status", timeout=20)
@@ -97,7 +101,7 @@ class Reader:
     def close(self) -> None:
         self._http.close()
 
-    def _ask[Answer: BaseModel](self, rules: str, text: str, kind: type[Answer]) -> Answer:
+    def _ask[Answer: BaseModel](self, rules: str, text: str, kind: type[Answer], effort: str) -> Answer:
         schema = {"name": kind.__name__.strip("_"), "schema": kind.model_json_schema()}
         body = {
             "model": "local",
@@ -105,6 +109,7 @@ class Reader:
             "response_format": {"type": "json_schema", "json_schema": schema},
             "temperature": 0,
             "max_tokens": ANSWER_TOKENS,
+            "reasoning_effort": effort,
         }
         for attempt in (1, 2):
             self._is_mine_to_use()
