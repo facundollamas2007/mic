@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -286,8 +287,11 @@ class Home:
         self.borrowed = 0
         self.transcribed = 0
 
-    def worker(self) -> Worker:
+    def worker(self, delivered: datetime = NEXT_MORNING) -> Worker:
+        """`delivered` is until when the phone says it has sent everything."""
         storage, library = self.service.storage, self.service.library
+        for device in storage.devices():
+            storage.set_sent_until(UUID(device[0]), delivered)
 
         def transcribe() -> None:
             if not self.card_is_free:
@@ -341,6 +345,15 @@ def test_transcribes_at_once_and_reads_the_next_morning(home: Home) -> None:
     assert (home.day / "resumen.md").stat().st_mode & 0o077 == 0
     worker.run(NEXT_MORNING + timedelta(hours=1))
     assert (home.transcribed, home.borrowed) == (1, 1), "nothing new, so the card is not touched"
+
+
+def test_a_day_is_read_when_all_of_it_has_arrived(home: Home) -> None:
+    receive(home.service, [1])
+    home.models.script = {1: [("A", LONG)]}
+    home.worker(delivered=NEXT_MORNING - timedelta(hours=10)).run(NEXT_MORNING)
+    assert (home.transcribed, home.borrowed) == (1, 0)
+    home.worker().run(NEXT_MORNING)
+    assert home.borrowed == 1
 
 
 def test_work_piles_up_while_the_card_is_busy(home: Home) -> None:

@@ -69,7 +69,9 @@ class Worker:
         if self.calendar.starts_at <= now.astimezone(self.calendar.zone).hour < self._reading_hour:
             # The day just ended, and its last deliveries may still be arriving.
             day -= timedelta(days=1)
-        limit, _ = self.calendar.bounds(day)
+        # While the phone is still sending a day, reading it would be half the story, and would be done twice.
+        delivered = datetime.fromtimestamp(self._storage.sent_until(), UTC)
+        limit, _ = self.calendar.bounds(min(day, self.calendar.day_of(delivered)))
         unread = self._library.unread(limit)
         days = {self.calendar.day_of(moment) for _, moment in unread}
         days |= self._library.days_without_report(limit, self.calendar)
