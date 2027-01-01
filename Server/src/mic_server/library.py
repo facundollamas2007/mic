@@ -191,6 +191,10 @@ class Library:
             ).fetchall()
         return [self.conversation(UUID(row[0])) for row in rows]
 
+    def moments(self) -> list[datetime]:
+        """When every conversation took place."""
+        return self.changed_since(datetime.fromtimestamp(0, UTC))
+
     def changed_since(self, moment: datetime) -> list[datetime]:
         """When the conversations that changed since then took place."""
         with self._database.connect() as db:
@@ -358,6 +362,16 @@ class Library:
                 [(started_at, started_at) for started_at in changed],
             )
         return [datetime.fromisoformat(started_at) for started_at in changed]
+
+    def rematch(self) -> int:
+        """After a change in how voices are compared. Returns how many conversations changed."""
+        with self._database.connect() as db:
+            before, known = self._who_is_where(db), self._known(db)
+            for (conversation_id,) in db.execute("SELECT id FROM conversations").fetchall():
+                self._match(db, UUID(conversation_id), known)
+            after = self._who_is_where(db)
+            db.execute("UPDATE days SET is_stale = 1")
+        return sum(before.get(key) != after.get(key) for key in before.keys() | after.keys())
 
     @staticmethod
     def _who_is_where(db: Connection) -> dict[str, list[tuple[str, str]]]:

@@ -4,7 +4,9 @@ import Foundation
 ///
 /// Twin of `Server/src/mic_server/people.py`. Both are tested with the same `cases.json`; change them together.
 public enum People {
-  static let minimumSimilarity = 0.6
+  /// Measured on real days: two people in the same talk never passed 0.42, and the same person in two talks was rarely
+  /// under 0.55.
+  static let minimumSimilarity = 0.5
   static let minimumMargin = 0.08
 
   public static func similarity(_ one: [Float], _ other: [Float]) -> Double {

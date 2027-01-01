@@ -83,6 +83,7 @@ def main() -> None:
     commands.add_parser("work", help="transcribe what arrived and, once a day, read it")
     commands.add_parser("release", help="turn off the language model if a run that was killed left it on")
     commands.add_parser("retry", help="try again the recordings that failed too many times")
+    commands.add_parser("rematch", help="compare every voice again with the ones that have a name")
     commands.add_parser("redo", help="transcribe everything again, keeping the names")
     commands.add_parser("transcribe", help="used by work: the part that needs the graphics card")
     commands.add_parser("pair", help="show a single-use QR to pair a phone")
@@ -122,6 +123,9 @@ def main() -> None:
         case "release":
             if settings.model_unit:
                 local_model(settings).release()
+        case "rematch":
+            print(library.rematch(), "conversations changed.")
+            rewrite_days(library.moments())
         case "redo":
             print(library.redo(), "conversations will be transcribed again.")
         case "retry":

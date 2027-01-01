@@ -597,6 +597,64 @@
     "me"
    ],
    "expected": {}
+  },
+  {
+   "name": "muffled but still the same",
+   "voices": {
+    "A": [
+     0.55,
+     0,
+     0.835
+    ]
+   },
+   "known": {
+    "me": [
+     [
+      1,
+      0,
+      0
+     ]
+    ],
+    "ana": [
+     [
+      0,
+      1,
+      0
+     ]
+    ]
+   },
+   "taken": [],
+   "expected": {
+    "A": "me"
+   }
+  },
+  {
+   "name": "as alike as two strangers can be",
+   "voices": {
+    "A": [
+     0.42,
+     0,
+     0.907
+    ]
+   },
+   "known": {
+    "me": [
+     [
+      1,
+      0,
+      0
+     ]
+    ],
+    "ana": [
+     [
+      0,
+      1,
+      0
+     ]
+    ]
+   },
+   "taken": [],
+   "expected": {}
   }
  ],
  "long": [

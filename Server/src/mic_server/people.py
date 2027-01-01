@@ -5,8 +5,9 @@ from collections.abc import Collection, Mapping, Sequence
 
 type Voiceprint = Sequence[float]
 
-# Starting values, to be calibrated with real voices before trusting any name.
-MINIMUM_SIMILARITY = 0.6
+# Measured on the first real days, with 59 voices: two people in the same talk never passed 0.42, and the same
+# person in two talks was rarely under 0.55.
+MINIMUM_SIMILARITY = 0.5
 MINIMUM_MARGIN = 0.08
 
 
