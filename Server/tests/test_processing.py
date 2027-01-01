@@ -213,9 +213,10 @@ def test_redoing_keeps_who_everybody_is(service: Service) -> None:
     first = titles(service, headers)[0]["id"]
     body = {"name": "Usted", "is_owner": True}
     service.client.put(f"/v1/conversations/{first}/speakers/A", json=body, headers=headers)
-    assert service.library.redo() == 1
-    assert titles(service, headers) == []
-    processor.run(finish=True)
+    for _ in range(4):
+        assert service.library.redo() == 1, "as many times as needed"
+        assert titles(service, headers) == []
+        processor.run(finish=True)
     [item] = titles(service, headers)
     assert [speaker["is_owner"] for speaker in item["speakers"]] == [True, False]  # type: ignore[attr-defined]
 

@@ -262,7 +262,7 @@ class Storage:
     @staticmethod
     def process_again(db: sqlite3.Connection, conversation_id: str) -> None:
         db.execute(
-            "UPDATE segments SET processed_at = NULL WHERE id IN"
+            "UPDATE segments SET processed_at = NULL, attempts = 0 WHERE id IN"
             " (SELECT segment_id FROM conversation_segments WHERE conversation_id = ?)",
             (conversation_id,),
         )
