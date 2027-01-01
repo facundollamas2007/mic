@@ -136,6 +136,8 @@ def _findings(item: Conversation) -> dict[str, list[str]]:
         "\n".join(
             [
                 f"### {fight.trigger}",
+                f"Intensidad: {fight.intensity}",
+                "",
                 *(f"- **{_who(label, item)}**: {view}" for label, view in fight.positions.items()),
                 "",
                 "Puntos clave:",

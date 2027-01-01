@@ -123,16 +123,36 @@ class TestReader:
         return result, asked
 
     def test_keeps_only_what_cites_a_real_turn(self) -> None:
-        note = {"text": "Pagar la luz", "person": "A", "when": "2026-12-30", "turns": [0, 99]}
+        note = {
+            "text": "P1 debe pagar la luz a P2, no a P9",
+            "person": "P1",
+            "when": "2026-12-30",
+            "turns": [0, 99],
+        }
         answer = {"title": "Cuentas", "tasks": [note], "facts": [{"text": "Inventado", "turns": [50]}]}
+        answer["fights"] = [
+            {
+                "intensity": "leve",
+                "trigger": "La luz",
+                "positions": {"P1": "No", "P2": "Sí, P1"},
+                "key_points": [],
+                "outcome": "",
+                "analysis": "",
+                "turns": [1],
+            }
+        ]
         model, asked = self.reader([f"```json\n{json.dumps(answer)}\n```"])
         found = model.read(talk(), ZONE)
-        assert [(item.text, item.turns) for item in found.tasks] == [("Pagar la luz", [0])]
+        assert [(item.text, item.turns) for item in found.tasks] == [
+            ("{A} debe pagar la luz a {B}, no a P9", [0])
+        ]
+        assert found.tasks[0].person == "A"
+        assert found.fights[0].positions == {"A": "No", "B": "Sí, {A}"}
         assert found.facts == []
         text = asked[0]["messages"][1]["content"]
-        assert asked[0]["reasoning_effort"] == "low"
-        assert "A es el dueño del teléfono; B es Ana" in text
-        assert "[1] B (?): dale" in text
+        assert asked[0]["reasoning_budget_tokens"] > 0
+        assert "P1 es el dueño del teléfono; P2 es Ana" in text
+        assert "[1] P2 (?): dale" in text
         assert "martes 2026-12-29 10:00" in text, "the hour of the person, not UTC"
 
     def test_asks_twice_and_then_gives_up(self) -> None:

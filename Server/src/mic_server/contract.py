@@ -3,7 +3,7 @@
 import re
 from collections.abc import Sequence
 from datetime import date, datetime
-from typing import ClassVar
+from typing import ClassVar, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -73,6 +73,7 @@ class Note(Model):
 
 
 class Fight(Model):
+    intensity: Literal["leve", "media", "fuerte"] = "media"
     trigger: str
     # What each speaker held, by label.
     positions: dict[str, str]
