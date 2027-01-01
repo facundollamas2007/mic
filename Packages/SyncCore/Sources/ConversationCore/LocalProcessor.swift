@@ -53,7 +53,7 @@ public struct LocalProcessor: Sendable {
     }
   }
 
-  /// The last conversation is not counted until five minutes have passed without voices: it may still be going on.
+  /// The last conversation is not counted until two minutes have passed without voices: it may still be going on.
   /// `sent` are the recordings the computer has, which are its job.
   public func backlog(skipping sent: Set<UUID> = [], now: Date = .now) async throws -> Backlog {
     let all = try await groups(skipping: sent, now: now)
@@ -125,7 +125,13 @@ public struct LocalProcessor: Sendable {
     // The phone keeps only audio with voices, so recordings are already the speech of the day.
     return Timeline.splitAtSilences(recordings.map(\.when))
       .filter { now.timeIntervalSince1970 - $0.upperBound >= Timeline.newConversation }
-      .map { range in recordings.filter { range.overlaps($0.when) } }
+      .flatMap { range in
+        var members = recordings.filter { range.overlaps($0.when) }
+        return Timeline.splitLong(members.map(\.when)).map { piece in
+          defer { members.removeFirst(piece.count) }
+          return Array(members.prefix(piece.count))
+        }
+      }
   }
 
   static func conversations(
@@ -133,8 +139,10 @@ public struct LocalProcessor: Sendable {
   ) -> [(conversation: Conversation, voices: [String: [Float]], segments: Set<UUID>)] {
     guard let origin = group.first?.when.lowerBound else { return [] }
     let turns = Attribution.turns(from: Attribution.attribute(heard.words, to: heard.activity))
-    let parts = Timeline.splitWhenCompanyChanges(
-      turns, when: { Double($0.startMs) / 1000..<Double($0.endMs) / 1000 }, who: \.speaker)
+    func when(_ turn: Turn) -> Range<Double> { Double(turn.startMs) / 1000..<Double(turn.endMs) / 1000 }
+    // The phone also keeps noises that sound like voices. Without words they are silence.
+    let parts = Timeline.splitAtPauses(turns, when: when)
+      .flatMap { Timeline.splitWhenCompanyChanges($0, when: when, who: \.speaker) }
     let holes = zip(group, group.dropFirst()).compactMap { before, after -> Range<Double>? in
       guard after.listeningSince - before.when.upperBound > seam else { return nil }
       return (before.when.upperBound - origin)..<(after.listeningSince - origin)

@@ -20,6 +20,8 @@ from .timeline import Interval
 
 # What makes the models fail every time must not hold back the rest, nor take the card every hour.
 TRANSCRIPTION_ATTEMPTS = 3
+# Recordings sent together can arrive in another order. This is far more than they span.
+OUT_OF_ORDER_SECONDS = 1800.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,6 +214,17 @@ class Storage:
         with self.database.connect() as db:
             [value] = db.execute("SELECT max(sent_until) FROM devices WHERE revoked_at IS NULL").fetchone()
         return datetime.fromisoformat(value).timestamp() if value else 0.0
+
+    def delivered_until(self) -> float:
+        """Unix time before which nothing is left to arrive.
+
+        The phone sends the oldest first, a few at a time, so what came before the newest one is here
+        even if the connection was lost before it could say so.
+        """
+        with self.database.connect() as db:
+            [newest] = db.execute("SELECT max(started_at) FROM segments").fetchone()
+        started = datetime.fromisoformat(newest).timestamp() - OUT_OF_ORDER_SECONDS if newest else 0.0
+        return max(self.sent_until(), started)
 
     def heard_until(self) -> float:
         """Unix time at which the newest recording ends, processed or not."""

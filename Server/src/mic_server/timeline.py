@@ -5,7 +5,10 @@ from dataclasses import dataclass
 
 # Starting values, to be tuned with real days.
 SAME_CONVERSATION_SECONDS = 45.0
-NEW_CONVERSATION_SECONDS = 300.0
+NEW_CONVERSATION_SECONDS = 120.0
+# A busy day can go ten hours without a real pause. Nobody can read that, and the models only tell eight
+# voices apart.
+LONGEST_SECONDS = 3600.0
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -59,3 +62,33 @@ def split_when_company_changes[T](
         else:
             merged.append(part)
     return merged
+
+
+def split_at_pauses[Item](
+    items: Sequence[Item], when: Callable[[Item], Interval], silence: float = NEW_CONVERSATION_SECONDS
+) -> list[list[Item]]:
+    """Like `split_at_silences`, for things that happen at a time."""
+    groups: list[list[Item]] = []
+    for item in items:
+        if groups and when(item).start - max(when(other).end for other in groups[-1][-20:]) < silence:
+            groups[-1].append(item)
+        else:
+            groups.append([item])
+    return groups
+
+
+def split_long(parts: Sequence[Interval], longest: float = LONGEST_SECONDS) -> list[list[Interval]]:
+    """Cuts at the longest silence of the middle half, again and again, until every piece is short enough.
+
+    `parts` are the recordings or phrases of one conversation, in order. Near the ends it would leave crumbs.
+    """
+    if len(parts) < 2 or parts[-1].end - parts[0].start <= longest:
+        return [list(parts)]
+    start, whole = parts[0].start, parts[-1].end - parts[0].start
+    middle = [
+        index
+        for index in range(1, len(parts))
+        if start + whole / 4 <= parts[index].start <= start + whole * 3 / 4
+    ] or range(1, len(parts))
+    cut = max(middle, key=lambda index: (parts[index].start - parts[index - 1].end, -index))
+    return split_long(parts[:cut], longest) + split_long(parts[cut:], longest)

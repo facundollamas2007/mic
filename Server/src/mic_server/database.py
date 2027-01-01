@@ -39,6 +39,10 @@ CREATE INDEX IF NOT EXISTS conversations_by_segment ON conversation_segments(seg
 CREATE TABLE IF NOT EXISTS persons (
   id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, is_owner INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+-- Voices someone named, kept when their conversation is transcribed again.
+CREATE TABLE IF NOT EXISTS examples (
+  person_id TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE, protected_voiceprint BLOB NOT NULL
+) STRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS one_owner ON persons(is_owner) WHERE is_owner = 1;
 CREATE TABLE IF NOT EXISTS speakers (
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, label TEXT NOT NULL,

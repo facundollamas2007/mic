@@ -29,6 +29,13 @@ import Testing
     }
   }
 
+  @Test func endlessConversations() throws {
+    for item in try group("long") {
+      let pieces = Timeline.splitLong(try ranges(item["parts"]))
+      #expect(pieces.map(\.count) == item["expected"] as? [Int], "\(item["name"] ?? "")")
+    }
+  }
+
   @Test func company() throws {
     for item in try group("company") {
       let turns = try #require(item["turns"] as? [[Any]]).map {

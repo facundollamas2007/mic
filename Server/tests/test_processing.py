@@ -101,19 +101,19 @@ def test_a_day_becomes_conversations(service: Service) -> None:
 
 
 def test_missing_audio_inside_a_conversation_is_shown(service: Service) -> None:
-    receive(service, [0, 1, 4, *range(5, 12)])
-    models = Models({1: [("A", "uno")], 4: [("A", "dos")]}, {})
+    receive(service, [0, 1, 3, *range(4, 11)])
+    models = Models({1: [("A", "uno")], 3: [("A", "dos")]}, {})
     Processor(service.storage, service.library, models, models).run()
     headers = service.pair()
     [item] = titles(service, headers)
     assert item["has_gaps"]
     detail = service.client.get(f"/v1/conversations/{item['id']}", headers=headers).json()
-    assert detail["gaps"] == [{"start_ms": 59_000, "end_ms": 179_000}]
+    assert detail["gaps"] == [{"start_ms": 59_000, "end_ms": 119_000}]
 
 
 def test_silence_the_phone_skipped_is_not_missing_audio(service: Service) -> None:
-    receive(service, [0, 3, 6], listening_since=0)
-    models = Models({0: [("A", "uno")], 3: [("A", "dos")], 6: [("A", "tres")]}, {})
+    receive(service, [0, 2, 4], listening_since=0)
+    models = Models({0: [("A", "uno")], 2: [("A", "dos")], 4: [("A", "tres")]}, {})
     assert Processor(service.storage, service.library, models, models).run(finish=True) == 1
     [item] = titles(service, service.pair())
     assert (item["preview"], item["has_gaps"]) == ("uno dos tres", False)
@@ -157,8 +157,8 @@ def test_the_last_conversation_closes_when_the_phone_has_nothing_else(service: S
         return service.client.put("/v1/sent-until", json=body, headers=headers).status_code
 
     assert processor.run() == 0
-    assert sent_until(3) == 204
-    assert processor.run() == 0, "three minutes of silence can still be the same conversation"
+    assert sent_until(2) == 204
+    assert processor.run() == 0, "less than two minutes of silence can still be the same conversation"
     assert sent_until(8) == 204
     assert processor.run() == 1
     assert service.client.put("/v1/sent-until", json={"moment": DAY.isoformat()}).status_code == 401
@@ -174,6 +174,50 @@ def test_a_failure_leaves_everything_to_be_repeated(service: Service) -> None:
     assert len(service.storage.unprocessed()) == 1, "the silent ones are done"
     models.recognize = working  # type: ignore[method-assign]
     assert processor.run() == 1
+
+
+def test_noise_without_words_separates_conversations(service: Service) -> None:
+    receive(service, range(10))
+    script = {minute: [("A", "")] for minute in range(10)} | {0: [("A", "uno")], 9: [("A", "dos")]}
+    models = Models(script, {})
+    working = models.recognize
+
+    def only_words(clip: Clip) -> Recognition:
+        heard = working(clip)
+        return Recognition([word for word in heard.words if word.text], heard.activity, heard.voices)
+
+    models.recognize = only_words  # type: ignore[method-assign]
+    assert Processor(service.storage, service.library, models, models).run(finish=True) == 2
+    assert [item["preview"] for item in titles(service, service.pair())] == ["dos", "uno"]
+
+
+def test_no_conversation_is_endless(service: Service) -> None:
+    receive(service, range(150))
+    models = Models({minute: [("A", "hola")] for minute in range(150)}, {})
+    Processor(service.storage, service.library, models, models).run(finish=True)
+    headers = service.pair()
+    found = [
+        service.client.get(f"/v1/conversations/{t['id']}", headers=headers).json()
+        for t in titles(service, headers)
+    ]
+    assert all(item["seconds"] <= 3600 for item in found)
+    assert sum(len(item["turns"]) for item in found) == 150, "nothing is lost at the cuts"
+
+
+def test_redoing_keeps_who_everybody_is(service: Service) -> None:
+    receive(service, [1])
+    models = Models({1: [("A", "uno"), ("B", "dos")]}, {"A": MINE, "B": HERS})
+    processor = Processor(service.storage, service.library, models, models)
+    processor.run(finish=True)
+    headers = service.pair()
+    first = titles(service, headers)[0]["id"]
+    body = {"name": "Usted", "is_owner": True}
+    service.client.put(f"/v1/conversations/{first}/speakers/A", json=body, headers=headers)
+    assert service.library.redo() == 1
+    assert titles(service, headers) == []
+    processor.run(finish=True)
+    [item] = titles(service, headers)
+    assert [speaker["is_owner"] for speaker in item["speakers"]] == [True, False]  # type: ignore[attr-defined]
 
 
 def test_naming_a_voice_once_names_it_everywhere(service: Service) -> None:

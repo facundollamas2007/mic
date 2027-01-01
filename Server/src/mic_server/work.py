@@ -70,7 +70,7 @@ class Worker:
             # The day just ended, and its last deliveries may still be arriving.
             day -= timedelta(days=1)
         # While the phone is still sending a day, reading it would be half the story, and would be done twice.
-        delivered = datetime.fromtimestamp(self._storage.sent_until(), UTC)
+        delivered = datetime.fromtimestamp(self._storage.delivered_until(), UTC)
         limit, _ = self.calendar.bounds(min(day, self.calendar.day_of(delivered)))
         unread = self._library.unread(limit)
         days = {self.calendar.day_of(moment) for _, moment in unread}

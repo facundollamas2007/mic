@@ -285,8 +285,37 @@ class Library:
     @staticmethod
     def _forget_unused_persons(db: Connection) -> None:
         db.execute(
-            "DELETE FROM persons WHERE id NOT IN (SELECT person_id FROM speakers WHERE person_id IS NOT NULL)"
+            "DELETE FROM persons WHERE is_owner = 0"
+            " AND id NOT IN (SELECT person_id FROM speakers WHERE person_id IS NOT NULL)"
         )
+
+    def redo(self) -> int:
+        """After an improvement: forgets every conversation whose audio is still here, to transcribe it again.
+
+        Voices that someone named are kept as examples, so nobody has to be named twice.
+        """
+        with self._database.connect() as db:
+            targets = [
+                row[0]
+                for row in db.execute(
+                    "SELECT id FROM conversations WHERE NOT EXISTS (SELECT 1 FROM conversation_segments"
+                    " JOIN segments ON segments.id = segment_id"
+                    " WHERE conversation_id = conversations.id AND audio_deleted_at IS NOT NULL)"
+                )
+            ]
+            for target in targets:
+                for person, sealed in db.execute(
+                    "SELECT person_id, protected_voiceprint FROM speakers WHERE conversation_id = ?"
+                    " AND is_confirmed = 1 AND person_id IS NOT NULL AND protected_voiceprint IS NOT NULL",
+                    (target,),
+                ).fetchall():
+                    voice = self._seal(self._open(sealed, UUID(target)), UUID(person))
+                    db.execute("INSERT INTO examples VALUES (?, ?)", (person, voice))
+                self._storage.process_again(db, target)
+                self._forget_report(db, target)
+                db.execute("DELETE FROM conversations WHERE id = ?", (target,))
+        self._database.forget()
+        return len(targets)
 
     def name_speaker(self, conversation_id: UUID, label: str, name: str, is_owner: bool) -> list[datetime]:
         """Says who a voice is. Every other conversation is matched again with what was learned.
@@ -361,6 +390,8 @@ class Library:
             " WHERE is_confirmed = 1 AND person_id IS NOT NULL AND protected_voiceprint IS NOT NULL"
         ).fetchall():
             known.setdefault(person, []).append(self._open(sealed, UUID(source)))
+        for person, sealed in db.execute("SELECT person_id, protected_voiceprint FROM examples").fetchall():
+            known.setdefault(person, []).append(self._open(sealed, UUID(person)))
         return known
 
     def _match(

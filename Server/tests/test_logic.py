@@ -3,7 +3,7 @@ from pathlib import Path
 
 from mic_server.attribution import Activity, SpokenWord, attribute, build_turns
 from mic_server.people import match
-from mic_server.timeline import Interval, split_at_silences, split_when_company_changes
+from mic_server.timeline import Interval, split_at_silences, split_long, split_when_company_changes
 
 
 def said(text: str, start: float, end: float) -> SpokenWord:
@@ -93,6 +93,9 @@ def test_agrees_with_the_phone() -> None:
     for case in cases["silences"]:
         found = split_at_silences([Interval(*part) for part in case["speech"]])
         assert [[part.start, part.end] for part in found] == case["expected"]
+    for case in cases["long"]:
+        pieces = split_long([Interval(*part) for part in case["parts"]])
+        assert [len(piece) for piece in pieces] == case["expected"], case["name"]
     for case in cases["company"]:
         parts = split_when_company_changes(case["turns"], lambda t: Interval(t[1], t[2]), lambda t: t[0])
         assert [len(part) for part in parts] == case["expected"], case["name"]

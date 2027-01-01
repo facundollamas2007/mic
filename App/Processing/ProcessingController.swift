@@ -47,7 +47,7 @@ final class ProcessingController {
   private static let suspendedKey = "nightRunsSuspended"
   private static let pause: TimeInterval = 1800
   /// Raise it when transcription improves, to redo the conversations whose audio is still on the phone.
-  private static let engineVersion = 2
+  private static let engineVersion = 3
 
   @ObservationIgnored private let sync: SyncController
   @ObservationIgnored private var opening: Task<Void, Never>?

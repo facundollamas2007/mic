@@ -1,7 +1,7 @@
 """Turns received audio into conversations. The models live behind two protocols; this is the logic around."""
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -16,7 +16,14 @@ from .errors import InvalidSegment
 from .library import Library
 from .segments import Segment
 from .storage import Storage, StoredSegment
-from .timeline import NEW_CONVERSATION_SECONDS, Interval, split_at_silences, split_when_company_changes
+from .timeline import (
+    NEW_CONVERSATION_SECONDS,
+    Interval,
+    split_at_pauses,
+    split_at_silences,
+    split_long,
+    split_when_company_changes,
+)
 
 log = logging.getLogger(__name__)
 
@@ -84,8 +91,7 @@ class Processor:
         stored, failures_in_a_row = 0, 0
         failure: Exception | None = None
         tried: list[UUID] = []
-        for candidate in candidates:
-            members = [item for item in pending if candidate.overlap(item.when) > 0]
+        for members in self._pieces(candidates, pending):
             ids = [item.id for item in members]
             try:
                 stored += self._store(members)
@@ -113,6 +119,16 @@ class Processor:
             raise failure
         return stored
 
+    @staticmethod
+    def _pieces(
+        candidates: Sequence[Interval], pending: Sequence[StoredSegment]
+    ) -> Iterator[list[StoredSegment]]:
+        for candidate in candidates:
+            members = [item for item in pending if candidate.overlap(item.when) > 0]
+            for piece in split_long([item.when for item in members]):
+                yield members[: len(piece)]
+                members = members[len(piece) :]
+
     def _speech(self, item: StoredSegment) -> list[Interval]:
         segment = self._read(item)
         found = self._detector.detect(segment) if segment else []
@@ -138,9 +154,12 @@ class Processor:
         heard = self._recognizer.recognize(clip)
         words = attribute(heard.words, heard.activity)
         turns = build_turns(words)
-        parts = split_when_company_changes(
-            turns, lambda turn: Interval(turn.start_ms / 1000, turn.end_ms / 1000), lambda turn: turn.speaker
-        )
+        # The phone also keeps noises that sound like voices. Without words they are silence.
+        parts = [
+            part
+            for together in split_at_pauses(turns, _when)
+            for part in split_when_company_changes(together, _when, lambda turn: turn.speaker)
+        ]
         # The phone sends only audio with voices. The time between two segments was silence if it kept
         # listening, and lost audio from the end of the first until it was listening again.
         holes = [
@@ -205,3 +224,7 @@ class Processor:
     @staticmethod
     def _within(item: StoredSegment, origin: float, whole: Interval) -> bool:
         return whole.overlap(Interval(item.when.start - origin, item.when.end - origin)) > 0
+
+
+def _when(turn: Turn) -> Interval:
+    return Interval(turn.start_ms / 1000, turn.end_ms / 1000)
