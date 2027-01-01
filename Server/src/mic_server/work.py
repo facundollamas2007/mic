@@ -79,15 +79,17 @@ class Worker:
             return
         # Only together with other reading, because it can wait.
         days |= self._library.stale_days()
-        try:
-            with self._borrow_model() as reader:
-                for conversation_id, _ in unread:
-                    self._read_one(reader, conversation_id)
-                for day in sorted(days):
+        with self._borrow_model() as reader:
+            # Each day is finished before the next one starts, so the first is not kept waiting for the last.
+            for day in sorted(days):
+                try:
+                    for conversation_id, moment in unread:
+                        if self.calendar.day_of(moment) == day:
+                            self._read_one(reader, conversation_id)
                     self._report(reader, day)
-            self._storage.set_state("read_at", datetime.now(UTC).isoformat())
-        finally:
-            self.write_folders(days)
+                finally:
+                    self.write_folders({day})
+                self._storage.set_state("read_at", datetime.now(UTC).isoformat())
 
     def _read_one(self, reader: Reader, conversation_id: UUID) -> None:
         try:

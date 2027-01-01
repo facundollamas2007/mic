@@ -374,6 +374,21 @@ def test_work_piles_up_while_the_card_is_busy(home: Home) -> None:
     assert home.service.library.report(DAY) is not None
 
 
+def test_each_day_is_finished_before_the_next_one_starts(home: Home) -> None:
+    receive(home.service, [1, 1441, 1442])
+    home.models.script = {
+        1: [("A", f"uno {LONG}")],
+        1441: [("A", f"dos {LONG}")],
+        1442: [("A", f"tres {LONG}")],
+    }
+    home.reader.busy_after = 1
+    later = NEXT_MORNING + timedelta(days=1)
+    home.worker(delivered=later).run(later)
+    assert home.service.library.report(DAY) is not None
+    assert home.service.library.report(DAY + timedelta(days=1)) is None
+    assert "Sobre uno" in (home.day / "resumen.md").read_text()
+
+
 def test_goes_on_where_it_was_if_the_model_is_needed(home: Home) -> None:
     receive(home.service, [1, 10])
     home.models.script = {1: [("A", f"uno {LONG}")], 10: [("A", f"dos {LONG}")]}
