@@ -2,24 +2,26 @@ import ConversationCore
 import Foundation
 import Observation
 import SyncCore
+import UIKit
 
 /// Every conversation, whether the PC or this phone processed it. Shows what is on the phone at once and updates it when
 /// the PC answers.
 @MainActor
 @Observable
 final class ConversationsController {
-  private(set) var isLoading = false
   var problem: String?
   private var fromComputer: [ConversationSummary] = []
   private var fromPhone: [ConversationSummary] = []
   private var reports: [DayReport] = []
   private(set) var computer: ComputerStatus?
 
+  @ObservationIgnored private var loading: Task<Void, Never>?
   @ObservationIgnored private let cache: ConversationCache?
   @ObservationIgnored private let sync: SyncController
   @ObservationIgnored private let processing: ProcessingController
 
   private static let period: TimeInterval = 90 * 86_400
+  private static let together = 8
   private static let noticeKey = "lastAnnouncedReport"
 
   init(sync: SyncController, processing: ProcessingController) {
@@ -34,27 +36,52 @@ final class ConversationsController {
     fromPhone = await processing.library?.conversations().map(\.summary) ?? []
   }
 
+  /// The first time there are hundreds of conversations to bring, which takes longer than anyone stays on a screen. So
+  /// it goes on when the screen closes, and whoever opens it again waits for the same one.
   func load() async {
     await loadFromPhone()
     if fromComputer.isEmpty { fromComputer = await cache?.summaries() ?? [] }
     if reports.isEmpty { reports = await cache?.days() ?? [] }
-    guard let client = sync.client, !isLoading else { return }
-    isLoading = true
-    defer { isLoading = false }
+    guard let client = sync.client else { return }
+    if loading == nil {
+      loading = Task {
+        await update(from: client)
+        loading = nil
+      }
+    }
+    await loading?.value
+  }
+
+  private func update(from client: ServerClient) async {
     do {
-      fromComputer = try await client.conversations(from: .now - Self.period, to: .now + 86_400)
-      try await cache?.store(fromComputer)
       reports = try await client.days(from: .now - Self.period, to: .now + 86_400)
       try await cache?.storeDays(reports)
+      fromComputer = try await client.conversations(from: .now - Self.period, to: .now + 86_400)
+      try await cache?.store(fromComputer)
       computer = try await client.status()
-      // Kept on the phone so they can be read away from home.
-      for summary in fromComputer where await cache?.conversation(summary.id)?.isCurrent(summary) != true {
-        try await cache?.store(try await client.conversation(summary.id))
-      }
+      try await download(from: client)
       await handOver(to: client)
     } catch SyncError.unreachable {
-      // Expected away from home; the copy on the phone is still shown.
+      // Expected without a connection; the copy on the phone is still shown.
+    } catch is CancellationError {
+      // Nobody is waiting for it. It is tried again the next time.
+    } catch  where !UIApplication.shared.isProtectedDataAvailable {
+      // The phone was locked meanwhile, and conversations are never written while it is.
     } catch { problem = "No se pudieron actualizar las conversaciones." }
+  }
+
+  /// Kept on the phone so they can be read without a connection. The newest first, a few at a time.
+  private func download(from client: ServerClient) async throws {
+    var waiting: [UUID] = []
+    for summary in fromComputer where await cache?.conversation(summary.id)?.isCurrent(summary) != true {
+      waiting.append(summary.id)
+    }
+    while !waiting.isEmpty {
+      let together = waiting.prefix(Self.together)
+      waiting.removeFirst(together.count)
+      let found = try await client.conversations(Array(together))
+      for conversation in found { try await cache?.store(conversation) }
+    }
   }
 
   /// The computer transcribes again what this phone did while it was away, with bigger models. The names given here are

@@ -227,6 +227,18 @@ extension ServerClient {
     try await call("GET", "v1/conversations/\(id.uuidString.lowercased())")
   }
 
+  /// Several at once. The ones that are no longer there are left out: the PC may have rearranged them meanwhile.
+  public func conversations(_ ids: [UUID]) async throws -> [Conversation] {
+    try await withThrowingTaskGroup(of: Conversation?.self) { tasks in
+      for id in ids {
+        tasks.addTask {
+          do { return try await self.conversation(id) } catch SyncError.rejected(status: 404) { return nil }
+        }
+      }
+      return try await tasks.reduce(into: []) { found, item in if let item { found.append(item) } }
+    }
+  }
+
   public func days(from start: Date, to end: Date) async throws -> [DayReport] {
     struct Answer: Decodable { let days: [DayReport] }
     let format = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
